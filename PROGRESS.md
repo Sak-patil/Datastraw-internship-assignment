@@ -96,3 +96,5 @@ Update after every step. `[ ]` not started, `[~]` implemented, not tested, `[x]`
 | 2026-12-29 | 0 | User confirmed Stage 0 live audio tests (order IDs & 0.7x vs 1.3x speed); created Stage 0 NOTES.md | Tested manually by user |
 | 2026-12-29 | 0 | Completed Stage 0 gate (clarified prewarm, policy/LLM, TTFT/minimal, .env) and transitioned to Stage 1 | Stage 0 complete |
 | 2026-12-29 | 1 | Built Next.js JS CallPanel + /api/token route, Aria Stage 1 prompt, VAD/interruption/silence tuning | next build + GET / (200) + POST /api/token (JWT) + 3/3 pytest passed |
+| 2026-12-29 | 1 | Inspected first browser call (aria-call-9c800ebd); tightened turn_handling endpointing max_delay 2.5s->0.85s | 3/3 pytest passed; worker restarted |
+| 2026-12-29 | 1 | Switched turn_detection & interruption mode to local vad ($0 LiveKit inference) and added Dockerfile + .dockerignore | 3/3 pytest passed |

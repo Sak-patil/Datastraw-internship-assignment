@@ -104,13 +104,22 @@ async def entrypoint(ctx: JobContext) -> None:
         stt=stt,
         llm=llm,
         tts=tts,
-        min_endpointing_delay=0.45,
-        max_endpointing_delay=2.5,
-        allow_interruptions=True,
-        min_interruption_duration=0.50,
-        min_interruption_words=1,
-        false_interruption_timeout=1.5,
-        resume_false_interruption=True,
+        turn_handling={
+            "turn_detection": "vad",
+            "endpointing": {
+                "mode": "fixed",
+                "min_delay": 0.35,
+                "max_delay": 0.85,
+            },
+            "interruption": {
+                "enabled": True,
+                "mode": "vad",
+                "min_duration": 0.50,
+                "min_words": 1,
+                "false_interruption_timeout": 1.5,
+                "resume_false_interruption": True,
+            },
+        },
         user_away_timeout=SILENCE_CHECKIN_SECONDS,
     )
 
