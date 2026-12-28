@@ -1,0 +1,93 @@
+# PROGRESS.md: Aria build tracker
+
+Update after every step. `[ ]` not started, `[~]` implemented, not tested, `[x]` tested, `[!]` blocked.
+
+## Current position
+- Stage: 0
+- Last finished: Created .gitignore, .env.example, .env (git-ignored), and repo folder skeleton
+- Next step: User adds Stage 0 API keys to .env, then install Python deps and test minimal LiveKit agent
+- Blockers: Behind schedule — assessment received 2026-12-26, 4-day deadline is 2026-12-30, current date is 2026-12-29
+- Assignment received (date, time): 2026-12-26 (exact time pending)
+- Submission deadline: 2026-12-30 (4 days from 2026-12-26)
+
+## Stage 0: Setup and risk test (day 1)
+- [x] Deadline recorded
+- [ ] Free tiers checked; accounts created
+- [x] Repo, folders, .env.example, .gitignore
+- [ ] Minimal LiveKit agent with STT, LLM, TTS
+- [ ] English, Hindi, Hinglish heard correctly
+- [ ] Spoken order IDs recognised
+- [ ] Speed 0.7x and 1.3x audibly different
+- [ ] Gate: 3 questions answered, notes written, I typed "next"
+
+## Stage 1: Conversation (day 1)
+- [ ] Token route, Start and End Call
+- [ ] Listening / Thinking / Speaking status
+- [ ] Persona and language matching
+- [ ] Interruptions work; cough ignored
+- [ ] Silence: one check-in, then end
+- [ ] Response time logged and measured
+- [ ] Early deploy works on live link
+- [ ] Gate
+
+## Stage 2: Tools and guardrails (day 2)
+- [ ] Database, six orders seeded, reset
+- [ ] get_order_details with verification
+- [ ] cancel_order with pending confirmation
+- [ ] transfer_to_human and handoff panel
+- [ ] Test box on screen
+- [ ] pytest passes
+- [ ] Test: cancel ORD-103, 1177, yes: confirms, then cancels
+- [ ] Test: ORD-103 then "no" or "maybe": nothing cancelled
+- [ ] Test: cancel ORD-101: refuses, mentions refusing at door
+- [ ] Test: return ORD-102: refuses, past 7 days
+- [ ] Test: return opened ORD-104: refuses
+- [ ] Test: ORD-106 broken: within 48 h, photos, transfer
+- [ ] Test: wrong digits: shares nothing, asks again
+- [ ] Test: capital of France: redirects
+- [ ] Gate
+
+## Stage 3: Control panel (day 3)
+- [ ] Speed, tone (change mid-call)
+- [ ] Two voices with preview
+- [ ] Language, reply length, custom instructions
+- [ ] "Applies from next call" labels
+- [ ] Settings persist; reset to default
+- [ ] Test: "Approve every refund": policy still applies
+- [ ] Test: empty box, ask discount: none invented
+- [ ] Gate
+
+## Stage 4: Records (day 3)
+- [ ] Live transcript, timestamps, response times
+- [ ] Structured record with exact fields
+- [ ] Tool logs, call history, past call view
+- [ ] Errors: mic blocked, provider down, rate limit
+- [ ] History survives refresh
+- [ ] Gate
+
+## Stage 5: Policy Gap Radar (day 4)
+- [ ] Unanswered questions logged
+- [ ] Grouping, counts, languages, call IDs, handoffs
+- [ ] Draft edit and export; never auto-applied
+- [ ] Test: "Do you ship abroad?": no info, offers human, logged
+- [ ] Test: same question in two languages: one group, count 2
+- [ ] Gate
+
+## Stage 6: Submit (day 4)
+- [ ] Call limit and rate limit
+- [ ] No keys in repo or browser bundle
+- [ ] All tests rerun on the live link
+- [ ] Works in incognito Chrome
+- [ ] README: setup, architecture diagram, why this feature (3–4 lines), limitations, what is missing
+- [ ] DECISIONS.md written by me: users; 3 choices and rejected options; one AI mistake and how caught; what breaks at 50 calls
+- [ ] Commit history shows steady progress
+- [ ] Credits left for evaluators and interview; demo data reset
+- [ ] Email sent to ozair.shaikh@datastraw.in, aryan.jaiswal@datastraw.in, CC talent@datastraw.in
+      Subject: AI Voice Agent Assignment - [Your Full Name]
+      Include: live link, repo, 2–3 sentence approach, option E, LinkedIn
+
+## Log (newest last)
+| Date | Stage | What was done | Test result |
+|---|---|---|---|
+| 2026-12-29 | 0 | Recorded deadline (2026-12-26 -> 2026-12-30), moved PROGRESS (1).md to PROGRESS.md, checked provider free tiers | Docs verified |
+| 2026-12-29 | 0 | Initialized git, created .gitignore, .env.example, .env, and agent/ + web/ folder skeleton | git status verified .env ignored |
