@@ -1,51 +1,51 @@
-"""Stage 0 minimal LiveKit voice agent for Aria (Aura Skincare).
+"""Stage 1 LiveKit voice agent for Aria (Aura Skincare).
 
-Tests the end-to-end voice pipeline:
-Silero VAD -> Deepgram Nova-3 (multi) -> Gemini Flash-Lite -> Sarvam Bulbul TTS
-and logs cold-start delay vs. per-turn reply latency.
+Pipeline:
+Silero VAD -> Deepgram Nova-3 (multi) -> Gemini 3.5 Flash-Lite -> Sarvam Bulbul v3
+Includes interruption/noise tuning, one-time silence check-in before polite hangup,
+and cold-start vs. per-turn reply latency logging.
 """
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import logging
 import time
 
-from livekit import agents
 from livekit.agents import (
     Agent,
     AgentSession,
     JobContext,
     JobProcess,
     MetricsCollectedEvent,
-    RunContext,
+    UserStateChangedEvent,
     WorkerOptions,
     cli,
-    function_tool,
     metrics,
 )
-from livekit.agents.metrics import EOUMetrics, LLMMetrics, STTMetrics, TTSMetrics
+from livekit.agents.metrics import EOUMetrics, LLMMetrics, TTSMetrics
 from livekit.plugins import deepgram, google, sarvam, silero
 
 from agent.config import load_config
+from agent.prompts.aria import build_aria_instructions
 
 PROCESS_START_TIME = time.perf_counter()
+SILENCE_CHECKIN_SECONDS = 12.0
+SILENCE_HANGUP_SECONDS = 12.0
+
 logger = logging.getLogger("aria.agent")
-logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+)
 
 
-class Stage0AriaAgent(Agent):
-    """Minimal Aria voice agent for Stage 0 pipeline & speed verification."""
+class AriaAgent(Agent):
+    """Aria voice support agent for Aura Skincare."""
 
     def __init__(self) -> None:
-        super().__init__(
-            instructions=(
-                "You are Aria, a warm, brief voice support assistant for Aura Skincare. "
-                "Understand English, Hindi, and Hinglish, and reply in the exact language "
-                "the caller uses. Keep replies to 1-2 short natural sentences. "
-                "If the caller asks you to change speaking speed (for example 0.7 or 1.3), "
-                "call set_speech_speed with the requested pace."
-            )
-        )
+        super().__init__(instructions=build_aria_instructions())
 
     async def on_enter(self) -> None:
         await self.session.generate_reply(
@@ -55,30 +55,28 @@ class Stage0AriaAgent(Agent):
             )
         )
 
-    @function_tool
-    async def set_speech_speed(self, context: RunContext, pace: float) -> str:
-        """Adjust Aria's speaking speed live between 0.7 and 1.3."""
-        clamped = max(0.7, min(1.3, float(pace)))
-        if self.session.tts is not None and hasattr(self.session.tts, "update_options"):
-            self.session.tts.update_options(pace=clamped)
-            logger.info("Updated TTS pace live to %.2fx", clamped)
-            return f"Speech speed updated to {clamped:.2f}x for this and following replies."
-        return "Live speed update is not supported by the active TTS provider."
-
 
 def prewarm(proc: JobProcess) -> None:
-    """Preload Silero VAD once per worker process to keep call cold-start low."""
+    """Preload Silero VAD once per worker process to reduce per-call cold start."""
     t0 = time.perf_counter()
-    proc.userdata["vad"] = silero.VAD.load()
+    proc.userdata["vad"] = silero.VAD.load(
+        activation_threshold=0.55,
+        min_speech_duration=0.08,
+        min_silence_duration=0.50,
+    )
     logger.info("Prewarmed Silero VAD in %.0f ms", (time.perf_counter() - t0) * 1000)
 
 
 async def entrypoint(ctx: JobContext) -> None:
-    """Connect to LiveKit room and start the Stage 0 STT -> LLM -> TTS session."""
+    """Connect to LiveKit room and manage the Aria conversation lifecycle."""
     entry_t0 = time.perf_counter()
     cfg = load_config()
 
-    vad = ctx.proc.userdata.get("vad") or silero.VAD.load()
+    vad = ctx.proc.userdata.get("vad") or silero.VAD.load(
+        activation_threshold=0.55,
+        min_speech_duration=0.08,
+        min_silence_duration=0.50,
+    )
     stt = deepgram.STT(
         model="nova-3",
         language="multi",
@@ -108,9 +106,82 @@ async def entrypoint(ctx: JobContext) -> None:
         tts=tts,
         min_endpointing_delay=0.45,
         max_endpointing_delay=2.5,
+        allow_interruptions=True,
+        min_interruption_duration=0.50,
+        min_interruption_words=1,
+        false_interruption_timeout=1.5,
+        resume_false_interruption=True,
+        user_away_timeout=SILENCE_CHECKIN_SECONDS,
     )
 
     turn_timings: dict[str, float] = {}
+    silence_state: dict[str, object] = {
+        "checked_in": False,
+        "hangup_task": None,
+        "last_user_text": "",
+    }
+
+    def cancel_hangup_timer() -> None:
+        task = silence_state.get("hangup_task")
+        if isinstance(task, asyncio.Task) and not task.done():
+            task.cancel()
+        silence_state["hangup_task"] = None
+
+    async def hangup_after_second_silence(checkin_handle: object) -> None:
+        try:
+            wait_playout = getattr(checkin_handle, "wait_for_playout", None)
+            if callable(wait_playout):
+                await wait_playout()
+            await asyncio.sleep(SILENCE_HANGUP_SECONDS)
+            logger.info("Caller stayed silent after check-in; ending call politely.")
+            handle = session.generate_reply(
+                instructions=(
+                    "The caller is still silent after your check-in. Say a brief, polite "
+                    "goodbye as Aria from Aura Skincare and let them know they can call back anytime."
+                ),
+                allow_interruptions=False,
+            )
+            await handle.wait_for_playout()
+            ctx.shutdown(reason="caller_inactive")
+        except asyncio.CancelledError:
+            pass
+        except Exception as exc:
+            logger.warning("Error during silence hangup: %s", exc)
+
+    @session.on("user_state_changed")
+    def _on_user_state_changed(ev: UserStateChangedEvent) -> None:
+        if ev.new_state == "speaking":
+            silence_state["checked_in"] = False
+            cancel_hangup_timer()
+            return
+
+        if ev.new_state == "away" and not silence_state["checked_in"]:
+            silence_state["checked_in"] = True
+            logger.info("Caller silent for %.0fs; checking in once.", SILENCE_CHECKIN_SECONDS)
+            checkin_handle = session.generate_reply(
+                instructions=(
+                    "The caller has gone quiet. Check in warmly once in one short sentence "
+                    "(matching the language they used earlier) asking if they are still there."
+                )
+            )
+            cancel_hangup_timer()
+            silence_state["hangup_task"] = asyncio.create_task(
+                hangup_after_second_silence(checkin_handle)
+            )
+
+    @session.on("user_input_transcribed")
+    def _on_user_transcript(ev: object) -> None:
+        transcript = getattr(ev, "transcript", "")
+        is_final = getattr(ev, "is_final", False)
+        if is_final and transcript:
+            silence_state["checked_in"] = False
+            silence_state["last_user_text"] = transcript
+            cancel_hangup_timer()
+            logger.info("USER (final): %s", transcript)
+
+    @session.on("agent_false_interruption")
+    def _on_false_interruption(ev: object) -> None:
+        logger.info("Ignored brief noise/cough (false interruption resumed=%s)", getattr(ev, "resumed", None))
 
     @session.on("metrics_collected")
     def _on_metrics_collected(ev: MetricsCollectedEvent) -> None:
@@ -135,15 +206,15 @@ async def entrypoint(ctx: JobContext) -> None:
                 turn_timings.get("tts_ttfb_ms", 0.0),
             )
 
-    @session.on("user_input_transcribed")
-    def _on_user_transcript(ev: object) -> None:
-        transcript = getattr(ev, "transcript", "")
-        is_final = getattr(ev, "is_final", False)
-        if is_final and transcript:
-            logger.info("USER (final): %s", transcript)
+    @session.on("close")
+    def _on_close(ev: object) -> None:
+        cancel_hangup_timer()
+        logger.info("Session closed (reason=%s)", getattr(ev, "reason", "unknown"))
 
     await ctx.connect()
-    await session.start(room=ctx.room, agent=Stage0AriaAgent())
+    with contextlib.suppress(Exception):
+        await ctx.wait_for_participant()
+    await session.start(room=ctx.room, agent=AriaAgent())
 
     cold_start_ms = (time.perf_counter() - entry_t0) * 1000
     since_proc_ms = (time.perf_counter() - PROCESS_START_TIME) * 1000

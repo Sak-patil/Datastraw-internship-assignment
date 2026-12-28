@@ -3,9 +3,9 @@
 Update after every step. `[ ]` not started, `[~]` implemented, not tested, `[x]` tested, `[!]` blocked.
 
 ## Current position
-- Stage: 0
-- Last finished: User verified English, Hindi, and Hinglish transcription in live test; pausing for full architecture & code walkthrough
-- Next step: User confirms spoken order IDs and 0.7x vs 1.3x speed audio, then Stage 0 gate questions
+- Stage: 1
+- Last finished: Built Next.js Call UI & token route (build + HTTP 200/JWT verified), upgraded Aria persona/noise/silence (3/3 pytest passed)
+- Next step: User tests local browser call at localhost:3000, then deploy to LiveKit Cloud & Vercel Hobby
 - Blockers: Behind schedule — assessment received 2026-12-26, 4-day deadline is 2026-12-30, current date is 2026-12-29
 - Assignment received (date, time): 2026-12-26 (exact time pending)
 - Submission deadline: 2026-12-30 (4 days from 2026-12-26)
@@ -14,19 +14,19 @@ Update after every step. `[ ]` not started, `[~]` implemented, not tested, `[x]`
 - [x] Deadline recorded
 - [x] Free tiers checked; accounts created
 - [x] Repo, folders, .env.example, .gitignore
-- [~] Minimal LiveKit agent with STT, LLM, TTS
+- [x] Minimal LiveKit agent with STT, LLM, TTS
 - [x] English, Hindi, Hinglish heard correctly
-- [~] Spoken order IDs recognised
-- [~] Speed 0.7x and 1.3x audibly different
-- [ ] Gate: 3 questions answered, notes written, I typed "next"
+- [x] Spoken order IDs recognised
+- [x] Speed 0.7x and 1.3x audibly different
+- [x] Gate: 3 questions answered, notes written, I typed "next"
 
 ## Stage 1: Conversation (day 1)
-- [ ] Token route, Start and End Call
-- [ ] Listening / Thinking / Speaking status
-- [ ] Persona and language matching
-- [ ] Interruptions work; cough ignored
-- [ ] Silence: one check-in, then end
-- [ ] Response time logged and measured
+- [~] Token route, Start and End Call
+- [~] Listening / Thinking / Speaking status
+- [~] Persona and language matching
+- [~] Interruptions work; cough ignored
+- [~] Silence: one check-in, then end
+- [~] Response time logged and measured
 - [ ] Early deploy works on live link
 - [ ] Gate
 
@@ -93,3 +93,6 @@ Update after every step. `[ ]` not started, `[~]` implemented, not tested, `[x]`
 | 2026-12-29 | 0 | Initialized git, created .gitignore, .env.example, .env, and agent/ + web/ folder skeleton | git status verified .env ignored |
 | 2026-12-29 | 0 | Installed livekit-agents 1.9.7 + plugins, built agent/config.py, agent/main.py, smoke_providers.py; fixed Gemini 2.5->3.5-flash-lite & set thinking_level=minimal | Smoke test passed (warm LLM TTFT 390ms, TTS WS TTFB 279-431ms, STT 505-1916ms) |
 | 2026-12-29 | 0 | User ran live voice test for English, Hindi, and Hinglish transcription | Tested manually by user (English/Hindi/Hinglish heard correctly) |
+| 2026-12-29 | 0 | User confirmed Stage 0 live audio tests (order IDs & 0.7x vs 1.3x speed); created Stage 0 NOTES.md | Tested manually by user |
+| 2026-12-29 | 0 | Completed Stage 0 gate (clarified prewarm, policy/LLM, TTFT/minimal, .env) and transitioned to Stage 1 | Stage 0 complete |
+| 2026-12-29 | 1 | Built Next.js JS CallPanel + /api/token route, Aria Stage 1 prompt, VAD/interruption/silence tuning | next build + GET / (200) + POST /api/token (JWT) + 3/3 pytest passed |
