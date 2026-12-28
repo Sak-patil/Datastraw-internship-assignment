@@ -4,20 +4,20 @@ Update after every step. `[ ]` not started, `[~]` implemented, not tested, `[x]`
 
 ## Current position
 - Stage: 0
-- Last finished: Created .gitignore, .env.example, .env (git-ignored), and repo folder skeleton
-- Next step: User adds Stage 0 API keys to .env, then install Python deps and test minimal LiveKit agent
+- Last finished: User verified English, Hindi, and Hinglish transcription in live test; pausing for full architecture & code walkthrough
+- Next step: User confirms spoken order IDs and 0.7x vs 1.3x speed audio, then Stage 0 gate questions
 - Blockers: Behind schedule — assessment received 2026-12-26, 4-day deadline is 2026-12-30, current date is 2026-12-29
 - Assignment received (date, time): 2026-12-26 (exact time pending)
 - Submission deadline: 2026-12-30 (4 days from 2026-12-26)
 
 ## Stage 0: Setup and risk test (day 1)
 - [x] Deadline recorded
-- [ ] Free tiers checked; accounts created
+- [x] Free tiers checked; accounts created
 - [x] Repo, folders, .env.example, .gitignore
-- [ ] Minimal LiveKit agent with STT, LLM, TTS
-- [ ] English, Hindi, Hinglish heard correctly
-- [ ] Spoken order IDs recognised
-- [ ] Speed 0.7x and 1.3x audibly different
+- [~] Minimal LiveKit agent with STT, LLM, TTS
+- [x] English, Hindi, Hinglish heard correctly
+- [~] Spoken order IDs recognised
+- [~] Speed 0.7x and 1.3x audibly different
 - [ ] Gate: 3 questions answered, notes written, I typed "next"
 
 ## Stage 1: Conversation (day 1)
@@ -91,3 +91,5 @@ Update after every step. `[ ]` not started, `[~]` implemented, not tested, `[x]`
 |---|---|---|---|
 | 2026-12-29 | 0 | Recorded deadline (2026-12-26 -> 2026-12-30), moved PROGRESS (1).md to PROGRESS.md, checked provider free tiers | Docs verified |
 | 2026-12-29 | 0 | Initialized git, created .gitignore, .env.example, .env, and agent/ + web/ folder skeleton | git status verified .env ignored |
+| 2026-12-29 | 0 | Installed livekit-agents 1.9.7 + plugins, built agent/config.py, agent/main.py, smoke_providers.py; fixed Gemini 2.5->3.5-flash-lite & set thinking_level=minimal | Smoke test passed (warm LLM TTFT 390ms, TTS WS TTFB 279-431ms, STT 505-1916ms) |
+| 2026-12-29 | 0 | User ran live voice test for English, Hindi, and Hinglish transcription | Tested manually by user (English/Hindi/Hinglish heard correctly) |
