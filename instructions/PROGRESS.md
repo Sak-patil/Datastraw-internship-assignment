@@ -115,3 +115,6 @@ Update after every step. `[ ]` not started, `[~]` implemented, not tested, `[x]`
 | 2026-12-29 | 6 | Drafted DECISIONS.md in plain human language for user review & interview quiz | Pending user review |
 | 2026-12-29 | 6 | Updated Aria prompt to verify order ID + last 4 digits before handing off damaged/expired complaints | 19/19 pytest passed |
 | 2026-12-29 | 6 | Generated docs/pipeline.png architecture diagram, embedded in README.md & DECISIONS.md, bolded all 7 DECISIONS.md headings | Verified PNG (491814 bytes), 7 bold headings, BAD_CHARS [] |
+| 2026-12-29 | 6 | Added Tools and Applications Used table, bold headings, and pipeline image embed to DECISIONS.md | Verified DECISIONS.md table and headings |
+| 2026-12-29 | 6 | Converted Tools and Applications Used in DECISIONS.md from a table to inline - bullets | Verified DECISIONS.md formatting |
+| 2026-12-29 | 6 | Shortened Tools and Applications Used in DECISIONS.md to numbered "name - short use" lines | Updated DECISIONS.md |
