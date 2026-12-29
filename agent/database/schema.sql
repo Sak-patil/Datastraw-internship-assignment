@@ -75,3 +75,10 @@ CREATE TABLE IF NOT EXISTS policy_gaps (
     handoff_reason TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE TABLE IF NOT EXISTS policy_gap_drafts (
+    topic_key TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    draft_text TEXT NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);

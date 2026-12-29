@@ -36,6 +36,18 @@ class OrderRepository(Protocol):
     def finalize_call(self, record: dict[str, Any]) -> None: ...
     def list_calls(self, limit: int = 50) -> list[dict[str, Any]]: ...
     def get_call_detail(self, call_id: str) -> dict[str, Any] | None: ...
+    def append_policy_gap(
+        self,
+        *,
+        call_id: str,
+        question: str,
+        normalized_topic: str,
+        language: str,
+        handoff_reason: str,
+    ) -> None: ...
+    def list_policy_gaps(self) -> list[dict[str, Any]]: ...
+    def get_policy_gap_drafts(self) -> dict[str, str]: ...
+    def save_policy_gap_draft(self, topic_key: str, title: str, draft_text: str) -> None: ...
 
 
 class InMemoryOrderRepository:
@@ -47,6 +59,8 @@ class InMemoryOrderRepository:
         self._calls: dict[str, dict[str, Any]] = {}
         self._transcripts: dict[str, list[dict[str, Any]]] = {}
         self._tool_logs: dict[str, list[dict[str, Any]]] = {}
+        self._policy_gaps: list[dict[str, Any]] = []
+        self._policy_gap_drafts: dict[str, str] = {}
 
     def get_order(self, order_id: str) -> OrderRecord | None:
         return self._orders.get(order_id)
@@ -112,6 +126,36 @@ class InMemoryOrderRepository:
             "transcripts": self._transcripts.get(call_id, []),
             "tool_logs": self._tool_logs.get(call_id, []),
         }
+
+    def append_policy_gap(
+        self,
+        *,
+        call_id: str,
+        question: str,
+        normalized_topic: str,
+        language: str,
+        handoff_reason: str,
+    ) -> None:
+        self._policy_gaps.append(
+            {
+                "id": len(self._policy_gaps) + 1,
+                "call_id": call_id,
+                "question": question,
+                "normalized_topic": normalized_topic,
+                "language": language,
+                "handoff_reason": handoff_reason,
+                "created_at": "2026-12-29T00:00:00+00:00",
+            }
+        )
+
+    def list_policy_gaps(self) -> list[dict[str, Any]]:
+        return list(self._policy_gaps)
+
+    def get_policy_gap_drafts(self) -> dict[str, str]:
+        return dict(self._policy_gap_drafts)
+
+    def save_policy_gap_draft(self, topic_key: str, title: str, draft_text: str) -> None:
+        self._policy_gap_drafts[topic_key] = draft_text
 
 
 class PostgresOrderRepository:
@@ -455,3 +499,70 @@ class PostgresOrderRepository:
                 for r in l_rows
             ],
         }
+
+    def append_policy_gap(
+        self,
+        *,
+        call_id: str,
+        question: str,
+        normalized_topic: str,
+        language: str,
+        handoff_reason: str,
+    ) -> None:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    INSERT INTO policy_gaps (call_id, question, normalized_topic, language, handoff_reason)
+                    VALUES (%s, %s, %s, %s, %s)
+                    """,
+                    (call_id, question, normalized_topic, language, handoff_reason),
+                )
+            conn.commit()
+
+    def list_policy_gaps(self) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT id, call_id, question, normalized_topic, language, handoff_reason, created_at
+                    FROM policy_gaps
+                    ORDER BY created_at DESC
+                    """
+                )
+                rows = cur.fetchall()
+        return [
+            {
+                "id": r[0],
+                "call_id": r[1],
+                "question": r[2],
+                "normalized_topic": r[3],
+                "language": r[4],
+                "handoff_reason": r[5],
+                "created_at": r[6].isoformat() if r[6] else None,
+            }
+            for r in rows
+        ]
+
+    def get_policy_gap_drafts(self) -> dict[str, str]:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT topic_key, draft_text FROM policy_gap_drafts")
+                rows = cur.fetchall()
+        return {str(r[0]): str(r[1]) for r in rows}
+
+    def save_policy_gap_draft(self, topic_key: str, title: str, draft_text: str) -> None:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    INSERT INTO policy_gap_drafts (topic_key, title, draft_text, updated_at)
+                    VALUES (%s, %s, %s, NOW())
+                    ON CONFLICT (topic_key) DO UPDATE SET
+                        title = EXCLUDED.title,
+                        draft_text = EXCLUDED.draft_text,
+                        updated_at = NOW()
+                    """,
+                    (topic_key, title, draft_text),
+                )
+            conn.commit()

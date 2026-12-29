@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from agent.database.repository import OrderRepository
+from agent.services.policy_gap_service import classify_policy_gap, detect_gap_language
 from agent.tools.validators import (
     is_clear_no_or_uncertain,
     is_clear_yes,
@@ -312,6 +313,24 @@ class OrderToolService:
         }
         self._state.handed_off_to_human = True
         self._state.handoff_record = payload
+
+        gap_logged = False
+        if clean_reason == "NOT_COVERED":
+            question_text = (self._state.latest_user_utterance or "").strip() or clean_summary
+            topic_key, _, _ = classify_policy_gap(question_text, clean_summary)
+            lang = detect_gap_language(question_text)
+            try:
+                self._repo.append_policy_gap(
+                    call_id=self._state.call_id,
+                    question=question_text,
+                    normalized_topic=topic_key,
+                    language=lang,
+                    handoff_reason=clean_reason,
+                )
+                gap_logged = True
+            except Exception:
+                gap_logged = False
+
         self._log_tool(
             "transfer_to_human",
             {"reason": clean_reason},
@@ -321,6 +340,7 @@ class OrderToolService:
         return {
             "ok": True,
             "handed_off": True,
+            "policy_gap_logged": gap_logged,
             "handoff": payload,
             "message": (
                 "HANDOFF_CREATED: Tell the caller warmly that you are connecting them to a human "

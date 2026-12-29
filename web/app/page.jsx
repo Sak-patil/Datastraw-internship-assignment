@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { PhoneCall, Radar } from "lucide-react";
 import CallHistoryPanel from "@/components/CallHistoryPanel";
 import CallPanel from "@/components/CallPanel";
 import ControlPanel from "@/components/ControlPanel";
@@ -153,9 +155,22 @@ export default function HomePage() {
             Aria Voice Support Agent
           </h1>
         </div>
-        <span className="rounded-full border border-stone-200 bg-white px-3 py-1 text-xs font-medium text-stone-600">
-          Stage 4 · Records &amp; Live Transcripts
-        </span>
+        <nav className="flex items-center gap-2 rounded-2xl border border-stone-200 bg-white p-1">
+          <Link
+            href="/"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-stone-900 px-3.5 py-1.5 text-xs font-semibold text-white"
+          >
+            <PhoneCall className="h-3.5 w-3.5" />
+            Voice Support
+          </Link>
+          <Link
+            href="/radar"
+            className="inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold text-stone-600 hover:bg-stone-100"
+          >
+            <Radar className="h-3.5 w-3.5" />
+            Policy Gap Radar
+          </Link>
+        </nav>
       </header>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">

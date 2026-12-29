@@ -353,6 +353,56 @@ export async function getCallDetail(callId) {
   };
 }
 
+const POLICY_GAPS_TABLES_SQL = `
+CREATE TABLE IF NOT EXISTS policy_gaps (
+  id BIGSERIAL PRIMARY KEY,
+  call_id TEXT,
+  question TEXT NOT NULL,
+  normalized_topic TEXT,
+  language TEXT NOT NULL DEFAULT 'English',
+  handoff_reason TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS policy_gap_drafts (
+  topic_key TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  draft_text TEXT NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+`;
+
+export async function listPolicyGapsAndDrafts() {
+  const pool = getPool();
+  await pool.query(POLICY_GAPS_TABLES_SQL);
+  const { rows: gapRows } = await pool.query(
+    `SELECT id, call_id, question, normalized_topic, language, handoff_reason, created_at
+     FROM policy_gaps
+     ORDER BY created_at DESC`
+  );
+  const { rows: draftRows } = await pool.query(
+    `SELECT topic_key, title, draft_text, updated_at FROM policy_gap_drafts`
+  );
+  const draftsByTopic = {};
+  for (const d of draftRows) {
+    draftsByTopic[d.topic_key] = d;
+  }
+  return { gapRows, draftsByTopic };
+}
+
+export async function savePolicyGapDraft({ topic_key, title, draft_text }) {
+  const pool = getPool();
+  await pool.query(POLICY_GAPS_TABLES_SQL);
+  await pool.query(
+    `INSERT INTO policy_gap_drafts (topic_key, title, draft_text, updated_at)
+     VALUES ($1, $2, $3, NOW())
+     ON CONFLICT (topic_key) DO UPDATE SET
+       title = EXCLUDED.title,
+       draft_text = EXCLUDED.draft_text,
+       updated_at = NOW()`,
+    [String(topic_key).slice(0, 120), String(title).slice(0, 200), String(draft_text).slice(0, 2000)]
+  );
+}
+
 export async function resetDemoOrders() {
   const pool = getPool();
   await pool.query(ORDERS_TABLE_SQL);

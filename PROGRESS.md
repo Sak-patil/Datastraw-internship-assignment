@@ -3,9 +3,9 @@
 Update after every step. `[ ]` not started, `[~]` implemented, not tested, `[x]` tested, `[!]` blocked.
 
 ## Current position
-- Stage: 4
-- Last finished: Built Stage 4 live transcripts, structured call records, call history viewer, and error banners (14/14 pytest, next build, Neon /api/calls passed)
-- Next step: Answer Stage 4 gate questions (or test locally) and type "next" for Stage 5 (Policy Gap Radar)
+- Stage: 5
+- Last finished: Built Stage 5 Policy Gap Radar (/radar manager page, cross-language grouping, draft edit/export, 17/17 pytest, next build, Neon API verified)
+- Next step: Answer Stage 5 gate questions and type "next" for Stage 6 (Security, Live Deploy, Final Tests, README & Submit)
 - Blockers: Behind schedule — assessment received 2026-12-26, 4-day deadline is 2026-12-30, current date is 2026-12-29
 - Assignment received (date, time): 2026-12-26 (exact time pending)
 - Submission deadline: 2026-12-30 (4 days from 2026-12-26)
@@ -63,14 +63,14 @@ Update after every step. `[ ]` not started, `[~]` implemented, not tested, `[x]`
 - [~] Tool logs, call history, past call view
 - [~] Errors: mic blocked, provider down, rate limit
 - [~] History survives refresh
-- [ ] Gate
+- [x] Gate
 
 ## Stage 5: Policy Gap Radar (day 4)
-- [ ] Unanswered questions logged
-- [ ] Grouping, counts, languages, call IDs, handoffs
-- [ ] Draft edit and export; never auto-applied
-- [ ] Test: "Do you ship abroad?": no info, offers human, logged
-- [ ] Test: same question in two languages: one group, count 2
+- [x] Unanswered questions logged
+- [x] Grouping, counts, languages, call IDs, handoffs
+- [x] Draft edit and export; never auto-applied
+- [~] Test: "Do you ship abroad?": no info, offers human, logged
+- [~] Test: same question in two languages: one group, count 2
 - [ ] Gate
 
 ## Stage 6: Submit (day 4)
@@ -106,3 +106,6 @@ Update after every step. `[ ]` not started, `[~]` implemented, not tested, `[x]`
 | 2026-12-29 | 3 | Built Voice Control Panel, /api/settings(+reset), /api/tts-preview (cached), live aria.settings sync in agent/main.py & aria.py | 12/12 pytest, next build, GET/PUT/reset settings against Neon passed |
 | 2026-12-29 | 3 | Recorded Stage 3 NOTES.md (including auth trade-offs) and transitioned to Stage 4 | Stage 3 automated checks complete |
 | 2026-12-29 | 4 | Built live transcripts + latency badges, call_record_service, /api/calls routes, CallHistoryPanel, error banners | 14/14 pytest, next build, Neon call_seq & GET /api/calls verified |
+| 2026-12-29 | 4 | Completed Stage 4 gate explanations and wrote Stage 4 NOTES.md | Stage 4 complete |
+| 2026-12-29 | 5 | Transitioned to Stage 5 and prepared Policy Gap Radar (Option E) plan | Ready for approval |
+| 2026-12-29 | 5 | Built Policy Gap Radar (policy_gap_service, /radar page, /api/policy-gaps, draft persistence) | 17/17 pytest, next build, GET /radar (200), GET /api/policy-gaps (200) |

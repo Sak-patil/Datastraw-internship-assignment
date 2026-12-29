@@ -88,5 +88,32 @@
 - **Mid-call vs Next-call settings:** `pace` and Gemini `instructions` can be mutated live on an active `AgentSession`, whereas changing Sarvam's pooled WebSocket speaker or STT language mode cleanly starts from the next call.
 - **Security observation (4-digit verification trade-off):** Knowledge-based auth (`order_id + phone_last4`) prevents cross-order tampering when digits don't match, but anyone who knows both values could pass; real production adds SMS OTP + 3-attempt lockout.
 
+---
+
+## Stage 4: Live Transcripts, Structured Call Records & Error Handling (2026-12-29)
+
+### What We Built & Why
+- **Live Transcript & Latency Streaming** ([agent/main.py](agent/main.py), [LiveTranscript.jsx](web/components/LiveTranscript.jsx)): Streams each user and Aria utterance over LiveKit data channel (`aria.events`) with timestamps and per-reply latency (`EOU + LLM TTFT + TTS TTFB` in ms) while saving rows to Neon `transcripts` and `tool_logs`.
+- **Structured Call Records** ([call_record_service.py](agent/services/call_record_service.py), [repository.py](agent/database/repository.py)): Allocates sequential `CALL-XXXX` IDs via Postgres `call_seq`. Python owns factual fields (`call_id`, `order_id`, `customer_verified`, `tools_used`, `handed_off_to_human`, `voice_settings`, `resolution_status`); Gemini classifies `customer_intent`, `customer_sentiment`, `language`, and `call_summary`, clamped to allowed enums with a deterministic heuristic fallback.
+- **Call History Viewer & Error Banners** ([calls/route.js](web/app/api/calls/route.js), [calls/[callId]/route.js](web/app/api/calls/[callId]/route.js), [CallHistoryPanel.jsx](web/components/CallHistoryPanel.jsx), [CallPanel.jsx](web/components/CallPanel.jsx)): Lists past calls across page refreshes, displays the exact JSON record + transcript + tool logs, and surfaces distinct alerts for `MIC_BLOCKED`, `RATE_LIMIT` (`429`), and `PROVIDER_DOWN`.
+
+### Key Concepts
+- **Facts in code, semantics in LLM:** An LLM should never invent whether an order was verified or a tool succeeded; Python records ground-truth tool state, while Gemini extracts semantic fields validated by `validate_llm_classification()`.
+- **Push vs. Poll:** Pushing transcript/latency events over LiveKit's WebRTC data channel avoids hammering Neon/Vercel with 1-second polling requests during active calls.
+
+---
+
+## Stage 5: Policy Gap Radar — Option E (2026-12-29)
+
+### What We Built & Why
+- **Cross-Language Gap Logging & Grouping** ([policy_gap_service.py](agent/services/policy_gap_service.py), [order_service.py](agent/services/order_service.py), [repository.py](agent/database/repository.py)): When `transfer_to_human` triggers with `reason="NOT_COVERED"`, Python logs `question`, `language`, `call_id`, `handoff_reason`, and `normalized_topic` to Neon `policy_gaps`.
+- **Manager Radar Page & Draft Export** ([web/app/radar/page.jsx](web/app/radar/page.jsx), [web/app/api/policy-gaps/route.js](web/app/api/policy-gaps/route.js), [web/lib/policy-gaps.js](web/lib/policy-gaps.js)): Groups multilingual equivalents (e.g., `"Do you ship abroad?"` + `"Kya aap videsh mein shipping karte hain?"` → `international_shipping`, count `2`) showing count, languages, call IDs, handoff counts, and editable drafts with Copy + Export `.md`.
+
+### Key Concepts
+- **Human-in-the-loop safety:** Drafts live in `policy_gap_drafts` and are strictly isolated from `settings` and `build_aria_instructions()`, so unreviewed AI/manager drafts never leak into Aria's live answers automatically.
+- **Deterministic cross-language normalization:** Keyword/slug rules map English, Hindi, and Hinglish phrasings to a single `topic_key` with zero extra LLM cost per logged gap.
+
+
+
 
 
