@@ -9,6 +9,8 @@ Aria is a browser-based, real-time multilingual voice support agent for **Aura S
 
 ## Architecture
 
+![Aria Voice Support Agent Pipeline](docs/pipeline.png)
+
 ```mermaid
 flowchart LR
     Browser["Chrome Browser (Next.js UI)"] <-->|WebRTC Audio + aria.events/aria.settings| LiveKit["LiveKit Cloud Room"]

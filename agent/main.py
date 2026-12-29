@@ -426,6 +426,7 @@ async def entrypoint(ctx: JobContext) -> None:
                 )
             )
         elif role == "assistant":
+            state.last_error_code = None
             reply_ms = latency_state.get("last_reply_ms")
             latency_state["last_reply_ms"] = None
             state.record_transcript_line("aria", text, reply_ms)
@@ -487,8 +488,16 @@ async def entrypoint(ctx: JobContext) -> None:
 
     @session.on("error")
     def _on_error(ev: ErrorEvent) -> None:
-        err_str = repr(ev.error).lower()
-        if "429" in err_str or "resource_exhausted" in err_str or "rate" in err_str:
+        recoverable = bool(getattr(ev.error, "recoverable", False))
+        inner_err = getattr(ev.error, "error", ev.error)
+        err_str = f"{repr(ev.error)} {repr(inner_err)}".lower()
+        is_rate_limit = "429" in err_str or "resource_exhausted" in err_str or "rate" in err_str
+
+        if recoverable and not is_rate_limit:
+            logger.warning("Transient provider error (auto-retrying): %s", ev.error)
+            return
+
+        if is_rate_limit:
             code = "RATE_LIMIT"
             msg = "AI provider rate limit reached. Please wait a moment and try again."
         else:

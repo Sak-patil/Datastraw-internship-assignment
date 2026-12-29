@@ -123,6 +123,7 @@
   - Added sliding-window IP rate limiting (`429`) on token creation, voice preview, and demo reset.
   - Added 5-attempt lookup lockout (`VERIFICATION_LOCKED`) per call and `^CALL-\d{4,}$` path validation.
 - **Secret & Bundle Audit + README:** Verified `.env` is ignored and zero real keys appear across 72 Git-tracked files or `web/.next/static/`; documented setup, Mermaid architecture, Option E rationale, and limitations in [README.md](README.md).
+- **Bug caught during live testing (`recoverable=True` false error banner):** LiveKit's `session.on("error")` fires even on transient, auto-retried `STTError`/`TTSError`/`LLMError` (`recoverable=True`) events, flashing a red `Provider Unavailable` banner even while Aria kept answering. Filtered non-rate-limit `recoverable=True` errors in `agent/main.py` and cleared transient banners on successful Aria turns.
 
 
 

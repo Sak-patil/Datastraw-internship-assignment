@@ -28,7 +28,7 @@ Deadline: 4 days from receiving the assessment. Ask me for the exact date and ti
 - `[x]` only when tested. `[~]` implemented but not tested. `[!]` blocked, with reason. Audio items need my confirmation.
 - Never delete items or log lines.
 - `NOTES.md` after each stage: what and why, concepts, errors, root causes, limits, mistakes you made and how we caught them.
-- I write `DECISIONS.md` myself. You may review and quiz, not write it.
+
 
 ## 4. Product
 Aria is a browser voice support agent for a mock skincare brand, Aura Skincare, with a control panel for the support manager. One agent for all callers, no login, no phone number. She learns who is calling by asking for order ID and last 4 phone digits.

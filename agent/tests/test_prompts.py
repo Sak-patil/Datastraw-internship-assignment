@@ -41,3 +41,9 @@ def test_tone_length_and_language_change_prompt_guidance() -> None:
     assert "TONE (Empathetic)" in empathetic_short
     assert "REPLY LENGTH (Short)" in empathetic_short
     assert "LANGUAGE (Hinglish)" in empathetic_short
+
+
+def test_damaged_or_expired_requires_order_verification_before_handoff() -> None:
+    prompt = build_aria_instructions()
+    assert "Damaged, broken, defective, or expired product" in prompt
+    assert "call `get_order_details` FIRST" in prompt

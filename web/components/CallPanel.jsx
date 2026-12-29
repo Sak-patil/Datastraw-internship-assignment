@@ -313,7 +313,12 @@ export default function CallPanel({
             onHandoff={onHandoff}
             onSettingsApplied={onSettingsApplied}
             onCallId={onCallId}
-            onTranscriptLine={onTranscriptLine}
+            onTranscriptLine={(line) => {
+              if (line?.speaker === "aria") {
+                setError({ code: "", message: "" });
+              }
+              if (onTranscriptLine) onTranscriptLine(line);
+            }}
             onCallFinalized={onCallFinalized}
             onCallError={(ev) =>
               setError({

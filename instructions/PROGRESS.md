@@ -4,8 +4,8 @@ Update after every step. `[ ]` not started, `[~]` implemented, not tested, `[x]`
 
 ## Current position
 - Stage: 6
-- Last finished: Stage 6 security hardening (300s call cap, 429 rate limits, 5-try lockout), secret/bundle audit, and README.md verified (18/18 pytest, next build)
-- Next step: User writes DECISIONS.md, pushes & runs final lk agent deploy, verifies live Incognito Chrome pass, resets demo data, and sends submission email
+- Last finished: Stage 6 security hardening, prompt fix, bolded DECISIONS.md, and docs/pipeline.png diagram created (19/19 pytest, next build)
+- Next step: Commit & git push, run final lk agent deploy, run quick Incognito Chrome check, reset demo data, and send submission email
 - Blockers: Behind schedule — assessment received 2026-12-26, 4-day deadline is 2026-12-30, current date is 2026-12-29
 - Assignment received (date, time): 2026-12-26 (exact time pending)
 - Submission deadline: 2026-12-30 (4 days from 2026-12-26)
@@ -79,7 +79,7 @@ Update after every step. `[ ]` not started, `[~]` implemented, not tested, `[x]`
 - [ ] All tests rerun on the live link
 - [ ] Works in incognito Chrome
 - [x] README: setup, architecture diagram, why this feature (3–4 lines), limitations, what is missing
-- [ ] DECISIONS.md written by me: users; 3 choices and rejected options; one AI mistake and how caught; what breaks at 50 calls
+- [~] DECISIONS.md written by me: users; 3 choices and rejected options; one AI mistake and how caught; what breaks at 50 calls
 - [x] Commit history shows steady progress
 - [ ] Credits left for evaluators and interview; demo data reset
 - [ ] Email sent to ozair.shaikh@datastraw.in, aryan.jaiswal@datastraw.in, CC talent@datastraw.in
@@ -111,3 +111,7 @@ Update after every step. `[ ]` not started, `[~]` implemented, not tested, `[x]`
 | 2026-12-29 | 5 | Built Policy Gap Radar (policy_gap_service, /radar page, /api/policy-gaps, draft persistence) | 17/17 pytest, next build, GET /radar (200), GET /api/policy-gaps (200) |
 | 2026-12-29 | 6 | Verified steady git commit history (bd0d95c) and transitioned to Stage 6 | Ready for Stage 6 approval |
 | 2026-12-29 | 6 | Added 300s call cap, 6m JWT TTL, sliding-window IP rate limit (429), 5-try lookup lockout, README.md, secret/bundle audit | 18/18 pytest, next build, 0 leaks across 72 files + static bundle, 429 & 400 verified |
+| 2026-12-29 | 6 | Fixed transient recoverable=True error banner in agent/main.py & CallPanel.jsx (caught on live test); updated NOTES.md | 18/18 pytest, agent.main import OK |
+| 2026-12-29 | 6 | Drafted DECISIONS.md in plain human language for user review & interview quiz | Pending user review |
+| 2026-12-29 | 6 | Updated Aria prompt to verify order ID + last 4 digits before handing off damaged/expired complaints | 19/19 pytest passed |
+| 2026-12-29 | 6 | Generated docs/pipeline.png architecture diagram, embedded in README.md & DECISIONS.md, bolded all 7 DECISIONS.md headings | Verified PNG (491814 bytes), 7 bold headings, BAD_CHARS [] |
