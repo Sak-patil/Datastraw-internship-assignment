@@ -27,6 +27,7 @@ class AgentConfig:
     default_tts_speaker: str
     default_tts_language: str
     default_tts_pace: float
+    database_url: str = ""
 
 
 def _require_env(name: str) -> str:
@@ -57,4 +58,5 @@ def load_config() -> AgentConfig:
         default_tts_language=os.getenv("SARVAM_TTS_LANGUAGE", "hi-IN").strip()
         or "hi-IN",
         default_tts_pace=float(os.getenv("SARVAM_TTS_PACE", "1.0")),
+        database_url=os.getenv("DATABASE_URL", "").strip(),
     )

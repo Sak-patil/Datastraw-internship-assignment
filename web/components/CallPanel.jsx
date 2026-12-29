@@ -1,15 +1,16 @@
 "use client";
 
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import {
   BarVisualizer,
   LiveKitRoom,
   RoomAudioRenderer,
   useConnectionState,
   useLocalParticipant,
+  useRoomContext,
   useVoiceAssistant,
 } from "@livekit/components-react";
-import { ConnectionState } from "livekit-client";
+import { ConnectionState, RoomEvent } from "livekit-client";
 import { AlertCircle, Mic, MicOff, Phone, PhoneOff } from "lucide-react";
 
 const STATUS_BADGE = {
@@ -21,13 +22,38 @@ const STATUS_BADGE = {
   speaking: { label: "Speaking", classes: "bg-rose-50 text-rose-800 border-rose-200" },
 };
 
-function ActiveCallStage({ onEndCall }) {
+function ActiveCallStage({ onEndCall, onOrdersChanged, onHandoff }) {
   const { state, audioTrack } = useVoiceAssistant();
   const connectionState = useConnectionState();
   const { localParticipant } = useLocalParticipant();
+  const room = useRoomContext();
   const [muted, setMuted] = useState(false);
 
   const badge = STATUS_BADGE[state] || STATUS_BADGE.connecting;
+
+  useEffect(() => {
+    if (!room) return undefined;
+
+    const handleData = (payload, _participant, _kind, topic) => {
+      if (topic !== "aria.events") return;
+      try {
+        const text = new TextDecoder().decode(payload);
+        const event = JSON.parse(text);
+        if (event.type === "order_updated" && onOrdersChanged) {
+          onOrdersChanged();
+        } else if (event.type === "human_handoff" && event.handoff && onHandoff) {
+          onHandoff(event.handoff);
+        }
+      } catch (err) {
+        console.warn("Failed to parse aria.events payload:", err);
+      }
+    };
+
+    room.on(RoomEvent.DataReceived, handleData);
+    return () => {
+      room.off(RoomEvent.DataReceived, handleData);
+    };
+  }, [room, onOrdersChanged, onHandoff]);
 
   const toggleMute = async () => {
     const nextMuted = !muted;
@@ -89,7 +115,7 @@ function ActiveCallStage({ onEndCall }) {
   );
 }
 
-export default function CallPanel() {
+export default function CallPanel({ onOrdersChanged, onHandoff, onCallStarted }) {
   const [session, setSession] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -97,11 +123,13 @@ export default function CallPanel() {
   const handleStartCall = useCallback(async () => {
     setError("");
     setLoading(true);
+    if (onCallStarted) onCallStarted();
 
     try {
-      // Check mic permission upfront so blocked-mic errors appear immediately
       if (!navigator?.mediaDevices?.getUserMedia) {
-        throw new Error("This browser does not support microphone access (use Chrome over HTTPS/localhost).");
+        throw new Error(
+          "This browser does not support microphone access (use Chrome over HTTPS/localhost)."
+        );
       }
       const micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
       micStream.getTracks().forEach((track) => track.stop());
@@ -123,11 +151,12 @@ export default function CallPanel() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [onCallStarted]);
 
   const handleEndCall = useCallback(() => {
     setSession(null);
-  }, []);
+    if (onOrdersChanged) onOrdersChanged();
+  }, [onOrdersChanged]);
 
   return (
     <section className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
@@ -167,7 +196,7 @@ export default function CallPanel() {
             {loading ? "Starting Call…" : "Start Call"}
           </button>
           <p className="max-w-md text-xs text-stone-500">
-            Click Start Call and speak naturally—you can interrupt Aria anytime, and if you pause too long she will check in once before hanging up.
+            Click Start Call and ask about an order, cancellation, return, or damaged product.
           </p>
         </div>
       ) : (
@@ -177,13 +206,22 @@ export default function CallPanel() {
           connect={true}
           audio={true}
           video={false}
-          onDisconnected={() => setSession(null)}
+          onDisconnected={() => {
+            setSession(null);
+            if (onOrdersChanged) onOrdersChanged();
+          }}
           onError={(lkErr) => {
-            setError(lkErr?.message || "Voice connection error. Please try starting the call again.");
+            setError(
+              lkErr?.message || "Voice connection error. Please try starting the call again."
+            );
             setSession(null);
           }}
         >
-          <ActiveCallStage onEndCall={handleEndCall} />
+          <ActiveCallStage
+            onEndCall={handleEndCall}
+            onOrdersChanged={onOrdersChanged}
+            onHandoff={onHandoff}
+          />
         </LiveKitRoom>
       )}
     </section>

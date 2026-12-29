@@ -1,34 +1,42 @@
-"""Stage 1 LiveKit voice agent for Aria (Aura Skincare).
+"""Stage 2 LiveKit voice agent for Aria (Aura Skincare).
 
 Pipeline:
 Silero VAD -> Deepgram Nova-3 (multi) -> Gemini 3.5 Flash-Lite -> Sarvam Bulbul v3
-Includes interruption/noise tuning, one-time silence check-in before polite hangup,
-and cold-start vs. per-turn reply latency logging.
+Wires Neon PostgreSQL order lookup, two-step cancellation guardrails, and human handoff
+events over the LiveKit data channel alongside noise/silence handling and latency logging.
 """
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import logging
 import time
+import uuid
+from typing import Any, Awaitable, Callable
 
 from livekit.agents import (
     Agent,
     AgentSession,
+    ConversationItemAddedEvent,
     JobContext,
     JobProcess,
     MetricsCollectedEvent,
+    RunContext,
     UserStateChangedEvent,
     WorkerOptions,
     cli,
+    function_tool,
     metrics,
 )
 from livekit.agents.metrics import EOUMetrics, LLMMetrics, TTSMetrics
 from livekit.plugins import deepgram, google, sarvam, silero
 
 from agent.config import load_config
+from agent.database.repository import InMemoryOrderRepository, OrderRepository, PostgresOrderRepository
 from agent.prompts.aria import build_aria_instructions
+from agent.services.order_service import CallSessionState, OrderToolService
 
 PROCESS_START_TIME = time.perf_counter()
 SILENCE_CHECKIN_SECONDS = 12.0
@@ -42,10 +50,17 @@ logging.basicConfig(
 
 
 class AriaAgent(Agent):
-    """Aria voice support agent for Aura Skincare."""
+    """Aria voice support agent with Python-enforced order & handoff tools."""
 
-    def __init__(self) -> None:
-        super().__init__(instructions=build_aria_instructions())
+    def __init__(
+        self,
+        tool_service: OrderToolService,
+        publish_event: Callable[[dict[str, Any]], Awaitable[None]],
+        custom_instructions: str = "",
+    ) -> None:
+        super().__init__(instructions=build_aria_instructions(custom_instructions))
+        self._tool_service = tool_service
+        self._publish_event = publish_event
 
     async def on_enter(self) -> None:
         await self.session.generate_reply(
@@ -54,6 +69,67 @@ class AriaAgent(Agent):
                 "and ask how you can help today."
             )
         )
+
+    @function_tool
+    async def get_order_details(
+        self, context: RunContext, order_id: str, phone_last4: str
+    ) -> dict[str, Any]:
+        """Look up an Aura Skincare order after verifying both order ID and last 4 phone digits."""
+        result = await asyncio.to_thread(
+            self._tool_service.get_order_details, order_id, phone_last4
+        )
+        logger.info("TOOL get_order_details(%r) -> verified=%s", order_id, result.get("verified"))
+        await self._publish_event(
+            {
+                "type": "tool_called",
+                "tool": "get_order_details",
+                "ok": bool(result.get("ok")),
+                "verified": bool(result.get("verified")),
+            }
+        )
+        return result
+
+    @function_tool
+    async def cancel_order(self, context: RunContext, order_id: str) -> dict[str, Any]:
+        """Cancel a Processing order. First call requests confirmation; cancels only on a later clear yes."""
+        result = await asyncio.to_thread(self._tool_service.cancel_order, order_id)
+        logger.info(
+            "TOOL cancel_order(%r) -> cancelled=%s needs_confirmation=%s",
+            order_id,
+            result.get("cancelled"),
+            result.get("needs_confirmation", False),
+        )
+        await self._publish_event(
+            {
+                "type": "tool_called",
+                "tool": "cancel_order",
+                "ok": bool(result.get("ok")),
+                "cancelled": bool(result.get("cancelled")),
+            }
+        )
+        if result.get("cancelled"):
+            await self._publish_event(
+                {
+                    "type": "order_updated",
+                    "order_id": result.get("order_id"),
+                    "status": result.get("status", "Cancelled"),
+                }
+            )
+        return result
+
+    @function_tool
+    async def transfer_to_human(
+        self, context: RunContext, reason: str, summary: str
+    ) -> dict[str, Any]:
+        """Transfer caller to a simulated human specialist for damaged products, human requests, or uncovered policies."""
+        result = await asyncio.to_thread(
+            self._tool_service.transfer_to_human, reason, summary
+        )
+        handoff = result.get("handoff")
+        logger.info("TOOL transfer_to_human -> %s", handoff)
+        if handoff:
+            await self._publish_event({"type": "human_handoff", "handoff": handoff})
+        return result
 
 
 def prewarm(proc: JobProcess) -> None:
@@ -67,10 +143,36 @@ def prewarm(proc: JobProcess) -> None:
     logger.info("Prewarmed Silero VAD in %.0f ms", (time.perf_counter() - t0) * 1000)
 
 
+def _create_repository(database_url: str) -> OrderRepository:
+    if database_url:
+        repo = PostgresOrderRepository(database_url)
+        repo.ensure_schema_and_seed()
+        return repo
+    logger.warning("DATABASE_URL not set; falling back to InMemoryOrderRepository.")
+    return InMemoryOrderRepository()
+
+
 async def entrypoint(ctx: JobContext) -> None:
     """Connect to LiveKit room and manage the Aria conversation lifecycle."""
     entry_t0 = time.perf_counter()
     cfg = load_config()
+    repo = await asyncio.to_thread(_create_repository, cfg.database_url)
+
+    call_id = f"CALL-{uuid.uuid4().hex[:6].upper()}"
+    state = CallSessionState(call_id=call_id)
+    tool_service = OrderToolService(repo=repo, state=state)
+
+    async def publish_event(payload: dict[str, Any]) -> None:
+        try:
+            lp = ctx.room.local_participant
+            if lp is not None:
+                await lp.publish_data(
+                    json.dumps(payload),
+                    reliable=True,
+                    topic="aria.events",
+                )
+        except Exception as exc:
+            logger.warning("Failed to publish UI event: %s", exc)
 
     vad = ctx.proc.userdata.get("vad") or silero.VAD.load(
         activation_threshold=0.55,
@@ -127,7 +229,6 @@ async def entrypoint(ctx: JobContext) -> None:
     silence_state: dict[str, object] = {
         "checked_in": False,
         "hangup_task": None,
-        "last_user_text": "",
     }
 
     def cancel_hangup_timer() -> None:
@@ -178,19 +279,33 @@ async def entrypoint(ctx: JobContext) -> None:
                 hangup_after_second_silence(checkin_handle)
             )
 
+    @session.on("conversation_item_added")
+    def _on_conversation_item(ev: ConversationItemAddedEvent) -> None:
+        item = ev.item
+        role = getattr(item, "role", None)
+        raw_text = getattr(item, "text_content", None)
+        text = raw_text() if callable(raw_text) else (raw_text or "")
+        if role == "user" and text:
+            state.record_user_turn(text)
+            silence_state["checked_in"] = False
+            cancel_hangup_timer()
+            logger.info("USER TURN #%d: %s", state.user_turn_count, text)
+
     @session.on("user_input_transcribed")
     def _on_user_transcript(ev: object) -> None:
         transcript = getattr(ev, "transcript", "")
         is_final = getattr(ev, "is_final", False)
         if is_final and transcript:
             silence_state["checked_in"] = False
-            silence_state["last_user_text"] = transcript
             cancel_hangup_timer()
             logger.info("USER (final): %s", transcript)
 
     @session.on("agent_false_interruption")
     def _on_false_interruption(ev: object) -> None:
-        logger.info("Ignored brief noise/cough (false interruption resumed=%s)", getattr(ev, "resumed", None))
+        logger.info(
+            "Ignored brief noise/cough (false interruption resumed=%s)",
+            getattr(ev, "resumed", None),
+        )
 
     @session.on("metrics_collected")
     def _on_metrics_collected(ev: MetricsCollectedEvent) -> None:
@@ -223,7 +338,10 @@ async def entrypoint(ctx: JobContext) -> None:
     await ctx.connect()
     with contextlib.suppress(Exception):
         await ctx.wait_for_participant()
-    await session.start(room=ctx.room, agent=AriaAgent())
+    await session.start(
+        room=ctx.room,
+        agent=AriaAgent(tool_service=tool_service, publish_event=publish_event),
+    )
 
     cold_start_ms = (time.perf_counter() - entry_t0) * 1000
     since_proc_ms = (time.perf_counter() - PROCESS_START_TIME) * 1000

@@ -24,3 +24,52 @@
 - **REST vs WebSocket TTS:** REST `synthesize()` had `1.19–1.42 s` TTFB; `tts.stream()` over WebSocket dropped TTFB to `279–431 ms`.
 - **Hindi digit homophones:** Synthetic TTS audio `"एक एक सात सात"` (`1177`) was transcribed by Deepgram as `177` in one synthetic sample — real mic testing and strict Python verification (`get_order_details`) are essential so Aria never guesses digits.
 - **Free-tier bounds:** LiveKit Build (1,000 agent min/mo, 5 concurrent), Deepgram (\$200 credit), Gemini free tier (rate-limited RPM/RPD), Sarvam (₹1,000 credit), Neon (1 GB, 100 CU-hrs/mo, scales to zero after 5 min idle), Vercel Hobby (non-commercial, 10–15 s serverless timeout).
+
+---
+
+## Stage 1: Conversation, Browser UI & Early Deploy (2026-12-29)
+
+### What We Built & Why
+- **Next.js (JavaScript) + LiveKit Client UI** ([web/app/page.jsx](web/app/page.jsx), [web/components/CallPanel.jsx](web/components/CallPanel.jsx)): Provides hands-free Start/End Call, Mute toggle, `Listening` / `Thinking` / `Speaking` status badge (`useVoiceAssistant`), audio visualizer, and clear blocked-mic / connection error alerts.
+- **Server-side Token Route** ([web/app/api/token/route.js](web/app/api/token/route.js), [web/lib/server-env.js](web/lib/server-env.js)): Mints a 10-minute LiveKit room JWT on the Next.js server so `LIVEKIT_API_SECRET` never enters the browser bundle.
+- **Aria Prompt & Conversation Lifecycle** ([agent/prompts/aria.py](agent/prompts/aria.py), [agent/main.py](agent/main.py)): Enforces Aura Skincare persona, short spoken replies, language matching, cough/noise resistance (`false_interruption_timeout=1.5`, `resume_false_interruption=True`), and one-time silence check-in (`12 s`) followed by polite hangup (`+12 s`).
+- **Cloud Deployment** ([Dockerfile](Dockerfile), [.dockerignore](.dockerignore), [requirements.txt](requirements.txt)): Deployed `web/` to Vercel Hobby (`https://datastraw-internship-assignment.vercel.app/`) and `agent/` to LiveKit Cloud (`CAW_L83fzWT2DZw3`).
+
+### Key Concepts
+- **Why Next.js (JS) over plain Vite React:** Next.js *is* React, and its `/api/*` server routes keep `LIVEKIT_API_SECRET` and `DATABASE_URL` off the client without hosting a separate backend server.
+- **Local Silero VAD vs. Remote Turn Detector:** `turn_detection="vad"` + `interruption.mode="vad"` runs locally in the Python container for \$0 instead of spending LiveKit's \$2.50 Inference credit.
+- **LiveKit Cloud Build & Docker:** LiveKit Cloud uses [Dockerfile](Dockerfile) remotely to run `python -m agent.main start` 24/7; [.dockerignore](.dockerignore) keeps `.env`, `.venv/`, and `web/` out of the image.
+
+### Errors, Root Causes & How We Caught Them
+1. **3.4 s reply latency on first browser call (`aria-call-9c800ebd`):** Agent logs showed `llm_ttft=703 ms + tts_ttfb=239 ms` (`~942 ms` total), but `eou=2503 ms` because default `turn-detector-v1` waited the full `max_endpointing_delay=2.5` s. Tightened `endpointing` (`min_delay=0.35`, `max_delay=0.85`) and switched to local `"vad"` mode.
+2. **Greeting before caller audio ready:** Moved `ctx.wait_for_participant()` *before* `session.start(...)` so Aria greets only after the caller joins.
+3. **Mute button was UI-only initially:** Wired `localParticipant.setMicrophoneEnabled(!nextMuted)` via `useLocalParticipant()`.
+4. **`lk agent create` errors:** (a) Empty `APP_SESSION_SECRET` failed secret parsing (`--ignore-empty-secrets`), (b) `lk` scanned only the root folder for `livekit-agents` (added root `requirements.txt`), (c) un-commented note on line 24 of `.env` failed secret key validation.
+5. **Vercel "Cloning from GitHub" trap:** Used *Import Git Repository* with Root Directory = `web` instead of template cloning.
+
+### Limits & Remaining Manual Checks
+- Live link verified end-to-end (`Start Call`, greeting, conversation); **cough-ignored** and **12 s + 12 s silence hangup** remain `[~]` in `PROGRESS.md` to save free API credits until final Stage 6 verification (or user check).
+
+---
+
+## Stage 2: Database, Seeded Orders, Tools & Guardrails (2026-12-29)
+
+### What We Built & Why
+- **Neon PostgreSQL Schema & Seeding** ([agent/database/schema.sql](agent/database/schema.sql), [seed.py](agent/database/seed.py), [repository.py](agent/database/repository.py), [web/lib/db.js](web/lib/db.js)): Created all 6 tables (`orders`, `settings`, `calls`, `transcripts`, `tool_logs`, `policy_gaps`) and seeded the exact 6 demo orders (`ORD-101`–`ORD-106`), with `Reset demo data` (`POST /api/orders/reset`).
+- **Spoken Input Validators** ([agent/tools/validators.py](agent/tools/validators.py)): Normalizes spoken English/Hindi order IDs (`"one zero three"`, `"ek sau teen"`, `"एक सौ तीन"` → `"ORD-103"`) and 4-digit phone suffixes (`"double one double seven"` → `"1177"`), plus strict `is_clear_yes()` / `is_clear_no_or_uncertain()` classifiers.
+- **Python-Enforced Tool Guardrails** ([agent/services/order_service.py](agent/services/order_service.py), [agent/main.py](agent/main.py)):
+  - `get_order_details(order_id, phone_last4)`: Shares nothing unless both match; never reveals which field failed; locks `verified_order_id` in Python `CallSessionState`.
+  - `cancel_order(order_id)`: Refuses unverified callers and non-`Processing` orders (returning door-refusal hint for `Shipped`/`Out for Delivery`). First call marks `pending_cancel_order_id` + `pending_cancel_turn`; second call cancels in Neon only on a **later** customer turn with an unambiguous yes.
+  - `transfer_to_human(reason, summary)`: Records simulated handoff (`Customer` or `"Unverified"`, `Order`, `Reason`, `Summary`) and pushes `human_handoff` / `order_updated` events over LiveKit data channel (`aria.events`).
+- **UI & APIs** ([web/components/TestHelperBox.jsx](web/components/TestHelperBox.jsx), [HandoffCard.jsx](web/components/HandoffCard.jsx), [CallPanel.jsx](web/components/CallPanel.jsx), [page.jsx](web/app/page.jsx)): Live 6-order helper box with status badges, reset button, and real-time handoff card.
+
+### Key Concepts
+- **Why guardrails live in Python, not just the prompt:** An LLM can be persuaded or hallucinate into calling `cancel_order` twice or cancelling a shipped order. Enforcing verification, `status == "Processing"`, and `user_turn_count > pending_cancel_turn` in Python guarantees policy cannot be bypassed.
+- **Repository pattern (`InMemoryOrderRepository` vs `PostgresOrderRepository`):** Sharing one `OrderToolService` across both repositories lets `pytest` verify all 11 cases in `0.54 s` offline without touching Neon or spending AI credits.
+- **`asyncio.to_thread` for DB calls:** Prevents synchronous `psycopg` queries from blocking the LiveKit audio event loop.
+
+### Bugs Caught While Building
+1. **`"O R D one zero three"` parsed `"o"` as `"0"` (`0103`):** Fixed in `validators.py` by stripping `o r d` / `ord` prefixes before digit conversion and adding Devanagari word mappings + `double`/`triple` digit handling.
+2. **`ChatMessage.text_content` is a method, not a property:** Calling `getattr(item, "text_content", None)` returned a bound method; fixed in `agent/main.py` by calling `raw_text()` when `callable(raw_text)`.
+
+

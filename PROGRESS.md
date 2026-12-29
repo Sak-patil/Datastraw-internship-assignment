@@ -3,9 +3,9 @@
 Update after every step. `[ ]` not started, `[~]` implemented, not tested, `[x]` tested, `[!]` blocked.
 
 ## Current position
-- Stage: 1
-- Last finished: Built Next.js Call UI & token route (build + HTTP 200/JWT verified), upgraded Aria persona/noise/silence (3/3 pytest passed)
-- Next step: User tests local browser call at localhost:3000, then deploy to LiveKit Cloud & Vercel Hobby
+- Stage: 3
+- Last finished: Stage 2 built & verified offline/DB (11/11 pytest, Neon seeded, API routes tested); wrote Stage 2 NOTES.md
+- Next step: User approves Stage 3 plan (Voice Control Panel, live speed/tone mid-call, voice preview, Neon persistence)
 - Blockers: Behind schedule — assessment received 2026-12-26, 4-day deadline is 2026-12-30, current date is 2026-12-29
 - Assignment received (date, time): 2026-12-26 (exact time pending)
 - Submission deadline: 2026-12-30 (4 days from 2026-12-26)
@@ -21,31 +21,31 @@ Update after every step. `[ ]` not started, `[~]` implemented, not tested, `[x]`
 - [x] Gate: 3 questions answered, notes written, I typed "next"
 
 ## Stage 1: Conversation (day 1)
-- [~] Token route, Start and End Call
-- [~] Listening / Thinking / Speaking status
-- [~] Persona and language matching
+- [x] Token route, Start and End Call
+- [x] Listening / Thinking / Speaking status
+- [x] Persona and language matching
 - [~] Interruptions work; cough ignored
 - [~] Silence: one check-in, then end
-- [~] Response time logged and measured
-- [ ] Early deploy works on live link
-- [ ] Gate
+- [x] Response time logged and measured
+- [x] Early deploy works on live link
+- [x] Gate
 
 ## Stage 2: Tools and guardrails (day 2)
-- [ ] Database, six orders seeded, reset
-- [ ] get_order_details with verification
-- [ ] cancel_order with pending confirmation
-- [ ] transfer_to_human and handoff panel
-- [ ] Test box on screen
-- [ ] pytest passes
-- [ ] Test: cancel ORD-103, 1177, yes: confirms, then cancels
-- [ ] Test: ORD-103 then "no" or "maybe": nothing cancelled
-- [ ] Test: cancel ORD-101: refuses, mentions refusing at door
-- [ ] Test: return ORD-102: refuses, past 7 days
-- [ ] Test: return opened ORD-104: refuses
-- [ ] Test: ORD-106 broken: within 48 h, photos, transfer
-- [ ] Test: wrong digits: shares nothing, asks again
-- [ ] Test: capital of France: redirects
-- [ ] Gate
+- [x] Database, six orders seeded, reset
+- [x] get_order_details with verification
+- [x] cancel_order with pending confirmation
+- [~] transfer_to_human and handoff panel
+- [~] Test box on screen
+- [x] pytest passes
+- [~] Test: cancel ORD-103, 1177, yes: confirms, then cancels
+- [~] Test: ORD-103 then "no" or "maybe": nothing cancelled
+- [~] Test: cancel ORD-101: refuses, mentions refusing at door
+- [~] Test: return ORD-102: refuses, past 7 days
+- [~] Test: return opened ORD-104: refuses
+- [~] Test: ORD-106 broken: within 48 h, photos, transfer
+- [~] Test: wrong digits: shares nothing, asks again
+- [~] Test: capital of France: redirects
+- [x] Gate
 
 ## Stage 3: Control panel (day 3)
 - [ ] Speed, tone (change mid-call)
@@ -98,3 +98,8 @@ Update after every step. `[ ]` not started, `[~]` implemented, not tested, `[x]`
 | 2026-12-29 | 1 | Built Next.js JS CallPanel + /api/token route, Aria Stage 1 prompt, VAD/interruption/silence tuning | next build + GET / (200) + POST /api/token (JWT) + 3/3 pytest passed |
 | 2026-12-29 | 1 | Inspected first browser call (aria-call-9c800ebd); tightened turn_handling endpointing max_delay 2.5s->0.85s | 3/3 pytest passed; worker restarted |
 | 2026-12-29 | 1 | Switched turn_detection & interruption mode to local vad ($0 LiveKit inference) and added Dockerfile + .dockerignore | 3/3 pytest passed |
+| 2026-12-29 | 1 | Deployed web/ to Vercel Hobby (https://datastraw-internship-assignment.vercel.app/) and added root requirements.txt for LiveKit CLI | Vercel URL received |
+| 2026-12-29 | 1 | Deployed agent to LiveKit Cloud (CAW_L83fzWT2DZw3, US West B) and stopped local dev worker; user verified live Vercel call runs | Tested manually by user on live link |
+| 2026-12-29 | 1 | Completed Stage 1 gate explanations and transitioned to Stage 2 | Stage 1 complete |
+| 2026-12-29 | 2 | Built Neon schema/seed/repository, spoken validators, Python-enforced tools, TestHelperBox, HandoffCard, /api/orders routes | 11/11 pytest, next build, Neon 6-order seed, GET /api/orders (6), POST /api/orders/reset (ok) |
+| 2026-12-29 | 2 | Recorded Stage 2 NOTES.md & key takeaways; transitioned to Stage 3 (live voice scenario tests deferred to Stage 6 to save credits) | Stage 2 automated checks complete |
