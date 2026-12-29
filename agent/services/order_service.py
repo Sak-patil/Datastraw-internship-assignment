@@ -30,15 +30,29 @@ class CallSessionState:
     verified_customer_name: str | None = None
     pending_cancel_order_id: str | None = None
     pending_cancel_turn: int | None = None
+    cancel_completed: bool = False
+    cancel_aborted: bool = False
     user_turn_count: int = 0
     latest_user_utterance: str = ""
     tools_used: list[str] = field(default_factory=list)
     handed_off_to_human: bool = False
     handoff_record: dict[str, Any] | None = None
+    last_error_code: str | None = None
+    transcript_lines: list[dict[str, Any]] = field(default_factory=list)
 
     def record_user_turn(self, transcript: str) -> None:
         self.user_turn_count += 1
         self.latest_user_utterance = transcript
+
+    def record_transcript_line(self, speaker: str, text: str, response_ms: int | None = None) -> None:
+        self.transcript_lines.append(
+            {
+                "speaker": speaker,
+                "text": text,
+                "response_ms": response_ms,
+                "created_at": datetime.now(timezone.utc).isoformat(),
+            }
+        )
 
     def record_tool_used(self, tool_name: str) -> None:
         if tool_name not in self.tools_used:
@@ -52,39 +66,45 @@ class OrderToolService:
         self._repo = repo
         self._state = state
 
+    def _log_tool(
+        self, tool_name: str, arguments: dict[str, Any], result: str, success: bool
+    ) -> None:
+        try:
+            self._repo.append_tool_log(
+                self._state.call_id, tool_name, arguments, result, success
+            )
+        except Exception:
+            # Never crash a live voice turn on telemetry logging
+            pass
+
     def get_order_details(self, order_id: str, phone_last4: str) -> dict[str, Any]:
         """Look up order details only when both order ID and last 4 phone digits match."""
         self._state.record_tool_used("get_order_details")
+        args = {"order_id": order_id, "phone_last4": "***" + str(phone_last4)[-1:] if phone_last4 else ""}
 
         norm_id = normalize_order_id(order_id)
         norm_digits = normalize_phone_last4(phone_last4)
         if not norm_id or not norm_digits:
-            return {
-                "ok": False,
-                "verified": False,
-                "message": (
-                    "INVALID_INPUT: Please ask the caller again for both their 3-digit "
-                    "order ID (e.g., ORD-103) and the last 4 digits of their phone number."
-                ),
-            }
+            msg = (
+                "INVALID_INPUT: Please ask the caller again for both their 3-digit "
+                "order ID (e.g., ORD-103) and the last 4 digits of their phone number."
+            )
+            self._log_tool("get_order_details", args, "INVALID_INPUT", False)
+            return {"ok": False, "verified": False, "message": msg}
 
         order = self._repo.get_order(norm_id)
         if order is None or order.phone_last4 != norm_digits:
-            # Never reveal whether the order ID or phone digits failed
-            return {
-                "ok": False,
-                "verified": False,
-                "message": (
-                    "VERIFICATION_FAILED: The order ID and last 4 phone digits did not match "
-                    "our records. Do NOT share any order details and do NOT say which field was wrong. "
-                    "Politely ask the caller to verify both again."
-                ),
-            }
+            msg = (
+                "VERIFICATION_FAILED: The order ID and last 4 phone digits did not match "
+                "our records. Do NOT share any order details and do NOT say which field was wrong. "
+                "Politely ask the caller to verify both again."
+            )
+            self._log_tool("get_order_details", {"order_id": norm_id}, "VERIFICATION_FAILED", False)
+            return {"ok": False, "verified": False, "message": msg}
 
         self._state.verified_order_id = order.order_id
         self._state.verified_customer_name = order.customer_name
 
-        # Reset pending cancel if switching verified orders
         if self._state.pending_cancel_order_id != order.order_id:
             self._state.pending_cancel_order_id = None
             self._state.pending_cancel_turn = None
@@ -106,6 +126,12 @@ class OrderToolService:
                     f"Delivered {order.delivery_days_ago} day(s) ago: returns accepted within 7 days only if unopened, unused, and in original packaging; damaged/defective items must be reported within 48 hours of delivery with photos for replacement."
                 )
 
+        self._log_tool(
+            "get_order_details",
+            {"order_id": order.order_id},
+            f"VERIFIED ({order.status})",
+            True,
+        )
         return {
             "ok": True,
             "verified": True,
@@ -130,6 +156,7 @@ class OrderToolService:
 
         norm_id = normalize_order_id(order_id)
         if not norm_id:
+            self._log_tool("cancel_order", {"order_id": order_id}, "INVALID_INPUT", False)
             return {
                 "ok": False,
                 "cancelled": False,
@@ -137,6 +164,7 @@ class OrderToolService:
             }
 
         if self._state.verified_order_id != norm_id:
+            self._log_tool("cancel_order", {"order_id": norm_id}, "VERIFICATION_REQUIRED", False)
             return {
                 "ok": False,
                 "cancelled": False,
@@ -148,6 +176,7 @@ class OrderToolService:
 
         order = self._repo.get_order(norm_id)
         if order is None:
+            self._log_tool("cancel_order", {"order_id": norm_id}, "ORDER_NOT_FOUND", False)
             return {
                 "ok": False,
                 "cancelled": False,
@@ -157,6 +186,7 @@ class OrderToolService:
         if order.status == "Cancelled":
             self._state.pending_cancel_order_id = None
             self._state.pending_cancel_turn = None
+            self._log_tool("cancel_order", {"order_id": order.order_id}, "ALREADY_CANCELLED", True)
             return {
                 "ok": True,
                 "cancelled": False,
@@ -167,6 +197,12 @@ class OrderToolService:
         if order.status != "Processing":
             self._state.pending_cancel_order_id = None
             self._state.pending_cancel_turn = None
+            self._log_tool(
+                "cancel_order",
+                {"order_id": order.order_id},
+                f"CANNOT_CANCEL ({order.status})",
+                False,
+            )
             return {
                 "ok": False,
                 "cancelled": False,
@@ -177,10 +213,10 @@ class OrderToolService:
                 ),
             }
 
-        # Step 1: First call for this order -> mark pending and require next-turn confirmation
         if self._state.pending_cancel_order_id != norm_id:
             self._state.pending_cancel_order_id = norm_id
             self._state.pending_cancel_turn = self._state.user_turn_count
+            self._log_tool("cancel_order", {"order_id": order.order_id}, "NEEDS_CONFIRMATION", True)
             return {
                 "ok": True,
                 "cancelled": False,
@@ -192,8 +228,13 @@ class OrderToolService:
                 ),
             }
 
-        # Step 2: Must be a LATER customer turn (blocks same-turn LLM double-calls)
         if self._state.user_turn_count <= (self._state.pending_cancel_turn or 0):
+            self._log_tool(
+                "cancel_order",
+                {"order_id": order.order_id},
+                "BLOCKED_SAME_TURN_CONFIRM",
+                False,
+            )
             return {
                 "ok": False,
                 "cancelled": False,
@@ -208,6 +249,8 @@ class OrderToolService:
         if is_clear_no_or_uncertain(utterance):
             self._state.pending_cancel_order_id = None
             self._state.pending_cancel_turn = None
+            self._state.cancel_aborted = True
+            self._log_tool("cancel_order", {"order_id": order.order_id}, "CANCEL_ABORTED", True)
             return {
                 "ok": False,
                 "cancelled": False,
@@ -219,6 +262,7 @@ class OrderToolService:
             }
 
         if not is_clear_yes(utterance):
+            self._log_tool("cancel_order", {"order_id": order.order_id}, "UNCLEAR_CONFIRMATION", False)
             return {
                 "ok": False,
                 "cancelled": False,
@@ -232,6 +276,8 @@ class OrderToolService:
         updated = self._repo.update_order_status(order.order_id, "Cancelled")
         self._state.pending_cancel_order_id = None
         self._state.pending_cancel_turn = None
+        self._state.cancel_completed = True
+        self._log_tool("cancel_order", {"order_id": order.order_id}, "CANCELLED", True)
         return {
             "ok": True,
             "cancelled": True,
@@ -266,6 +312,12 @@ class OrderToolService:
         }
         self._state.handed_off_to_human = True
         self._state.handoff_record = payload
+        self._log_tool(
+            "transfer_to_human",
+            {"reason": clean_reason},
+            f"HANDOFF ({payload['order_id']})",
+            True,
+        )
         return {
             "ok": True,
             "handed_off": True,

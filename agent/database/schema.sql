@@ -1,5 +1,7 @@
 -- Aria AI Voice Agent (Aura Skincare) PostgreSQL Schema
 
+CREATE SEQUENCE IF NOT EXISTS call_seq START 1;
+
 CREATE TABLE IF NOT EXISTS orders (
     order_id TEXT PRIMARY KEY,
     customer_name TEXT NOT NULL,

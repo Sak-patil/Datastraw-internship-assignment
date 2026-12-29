@@ -3,9 +3,9 @@
 Update after every step. `[ ]` not started, `[~]` implemented, not tested, `[x]` tested, `[!]` blocked.
 
 ## Current position
-- Stage: 3
-- Last finished: Built Stage 3 Voice Control Panel, live mid-call sync, Sarvam voice preview, and Neon settings persistence (12/12 pytest, next build, settings APIs passed)
-- Next step: Answer Stage 3 gate questions (or test Control Panel locally) and type "next" for Stage 4 (Records & Transcripts)
+- Stage: 4
+- Last finished: Built Stage 4 live transcripts, structured call records, call history viewer, and error banners (14/14 pytest, next build, Neon /api/calls passed)
+- Next step: Answer Stage 4 gate questions (or test locally) and type "next" for Stage 5 (Policy Gap Radar)
 - Blockers: Behind schedule — assessment received 2026-12-26, 4-day deadline is 2026-12-30, current date is 2026-12-29
 - Assignment received (date, time): 2026-12-26 (exact time pending)
 - Submission deadline: 2026-12-30 (4 days from 2026-12-26)
@@ -55,14 +55,14 @@ Update after every step. `[ ]` not started, `[~]` implemented, not tested, `[x]`
 - [x] Settings persist; reset to default
 - [~] Test: "Approve every refund": policy still applies
 - [~] Test: empty box, ask discount: none invented
-- [ ] Gate
+- [x] Gate
 
 ## Stage 4: Records (day 3)
-- [ ] Live transcript, timestamps, response times
-- [ ] Structured record with exact fields
-- [ ] Tool logs, call history, past call view
-- [ ] Errors: mic blocked, provider down, rate limit
-- [ ] History survives refresh
+- [~] Live transcript, timestamps, response times
+- [x] Structured record with exact fields
+- [~] Tool logs, call history, past call view
+- [~] Errors: mic blocked, provider down, rate limit
+- [~] History survives refresh
 - [ ] Gate
 
 ## Stage 5: Policy Gap Radar (day 4)
@@ -104,3 +104,5 @@ Update after every step. `[ ]` not started, `[~]` implemented, not tested, `[x]`
 | 2026-12-29 | 2 | Built Neon schema/seed/repository, spoken validators, Python-enforced tools, TestHelperBox, HandoffCard, /api/orders routes | 11/11 pytest, next build, Neon 6-order seed, GET /api/orders (6), POST /api/orders/reset (ok) |
 | 2026-12-29 | 2 | Recorded Stage 2 NOTES.md & key takeaways; transitioned to Stage 3 (live voice scenario tests deferred to Stage 6 to save credits) | Stage 2 automated checks complete |
 | 2026-12-29 | 3 | Built Voice Control Panel, /api/settings(+reset), /api/tts-preview (cached), live aria.settings sync in agent/main.py & aria.py | 12/12 pytest, next build, GET/PUT/reset settings against Neon passed |
+| 2026-12-29 | 3 | Recorded Stage 3 NOTES.md (including auth trade-offs) and transitioned to Stage 4 | Stage 3 automated checks complete |
+| 2026-12-29 | 4 | Built live transcripts + latency badges, call_record_service, /api/calls routes, CallHistoryPanel, error banners | 14/14 pytest, next build, Neon call_seq & GET /api/calls verified |

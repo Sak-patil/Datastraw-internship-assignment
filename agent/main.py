@@ -1,9 +1,9 @@
-"""Stage 3 LiveKit voice agent for Aria (Aura Skincare).
+"""Stage 4 LiveKit voice agent for Aria (Aura Skincare).
 
 Pipeline:
 Silero VAD -> Deepgram Nova-3 (multi) -> Gemini 3.5 Flash-Lite -> Sarvam Bulbul v3
-Loads saved Neon settings at call start and applies speed/tone/length/custom
-instructions live mid-call over the LiveKit data channel (`aria.settings`).
+Adds real-time transcript + response latency streaming, Neon persistence for calls,
+transcripts, tool logs, structured call-record finalization, and provider error events.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ import contextlib
 import json
 import logging
 import time
-import uuid
+from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable
 
 from livekit import rtc
@@ -21,6 +21,7 @@ from livekit.agents import (
     Agent,
     AgentSession,
     ConversationItemAddedEvent,
+    ErrorEvent,
     JobContext,
     JobProcess,
     MetricsCollectedEvent,
@@ -42,6 +43,10 @@ from agent.database.repository import (
     PostgresOrderRepository,
 )
 from agent.prompts.aria import build_aria_instructions
+from agent.services.call_record_service import (
+    build_structured_call_record,
+    classify_call_with_gemini,
+)
 from agent.services.order_service import CallSessionState, OrderToolService
 
 PROCESS_START_TIME = time.perf_counter()
@@ -167,21 +172,26 @@ def _create_repository(database_url: str) -> OrderRepository:
     return InMemoryOrderRepository()
 
 
-def _load_initial_state(database_url: str) -> tuple[OrderRepository, dict[str, Any]]:
+def _init_call_context(database_url: str, room_name: str) -> tuple[OrderRepository, dict[str, Any], str]:
     repo = _create_repository(database_url)
     settings = repo.get_settings()
-    return repo, settings
+    call_id = repo.allocate_call_id()
+    repo.create_call(call_id, room_name, settings)
+    return repo, settings, call_id
 
 
 async def entrypoint(ctx: JobContext) -> None:
     """Connect to LiveKit room and manage the Aria conversation lifecycle."""
     entry_t0 = time.perf_counter()
     cfg = load_config()
-    repo, active_settings = await asyncio.to_thread(_load_initial_state, cfg.database_url)
+    room_name = getattr(ctx.room, "name", "") or "aria-room"
+    repo, active_settings, call_id = await asyncio.to_thread(
+        _init_call_context, cfg.database_url, room_name
+    )
 
-    call_id = f"CALL-{uuid.uuid4().hex[:6].upper()}"
     state = CallSessionState(call_id=call_id)
     tool_service = OrderToolService(repo=repo, state=state)
+    finalized = False
 
     async def publish_event(payload: dict[str, Any]) -> None:
         try:
@@ -193,7 +203,7 @@ async def entrypoint(ctx: JobContext) -> None:
                     topic="aria.events",
                 )
         except Exception as exc:
-            logger.warning("Failed to publish UI event: %s", exc)
+            logger.debug("Failed to publish UI event (%s): %s", payload.get("type"), exc)
 
     initial_speed = max(0.7, min(1.3, float(active_settings.get("speed", cfg.default_tts_pace))))
     raw_voice = str(active_settings.get("voice", cfg.default_tts_speaker)).lower()
@@ -257,6 +267,7 @@ async def entrypoint(ctx: JobContext) -> None:
     )
 
     turn_timings: dict[str, float] = {}
+    latency_state: dict[str, int | None] = {"last_reply_ms": None}
     silence_state: dict[str, object] = {
         "checked_in": False,
         "hangup_task": None,
@@ -366,11 +377,47 @@ async def entrypoint(ctx: JobContext) -> None:
         role = getattr(item, "role", None)
         raw_text = getattr(item, "text_content", None)
         text = raw_text() if callable(raw_text) else (raw_text or "")
-        if role == "user" and text:
+        if not text:
+            return
+
+        if role == "user":
             state.record_user_turn(text)
+            state.record_transcript_line("user", text, None)
             silence_state["checked_in"] = False
             cancel_hangup_timer()
             logger.info("USER TURN #%d: %s", state.user_turn_count, text)
+            asyncio.create_task(asyncio.to_thread(repo.append_transcript, call_id, "user", text, None))
+            asyncio.create_task(
+                publish_event(
+                    {
+                        "type": "transcript",
+                        "call_id": call_id,
+                        "speaker": "user",
+                        "text": text,
+                        "response_ms": None,
+                        "timestamp": datetime.now(timezone.utc).isoformat(),
+                    }
+                )
+            )
+        elif role == "assistant":
+            reply_ms = latency_state.get("last_reply_ms")
+            latency_state["last_reply_ms"] = None
+            state.record_transcript_line("aria", text, reply_ms)
+            asyncio.create_task(
+                asyncio.to_thread(repo.append_transcript, call_id, "aria", text, reply_ms)
+            )
+            asyncio.create_task(
+                publish_event(
+                    {
+                        "type": "transcript",
+                        "call_id": call_id,
+                        "speaker": "aria",
+                        "text": text,
+                        "response_ms": reply_ms,
+                        "timestamp": datetime.now(timezone.utc).isoformat(),
+                    }
+                )
+            )
 
     @session.on("user_input_transcribed")
     def _on_user_transcript(ev: object) -> None:
@@ -403,6 +450,7 @@ async def entrypoint(ctx: JobContext) -> None:
                 + turn_timings.get("llm_ttft_ms", 0.0)
                 + turn_timings.get("tts_ttfb_ms", 0.0)
             )
+            latency_state["last_reply_ms"] = max(1, round(total_ms))
             logger.info(
                 "REPLY LATENCY | total=%.0f ms (eou=%.0f ms + llm_ttft=%.0f ms + tts_ttfb=%.0f ms)",
                 total_ms,
@@ -411,20 +459,58 @@ async def entrypoint(ctx: JobContext) -> None:
                 turn_timings.get("tts_ttfb_ms", 0.0),
             )
 
+    @session.on("error")
+    def _on_error(ev: ErrorEvent) -> None:
+        err_str = repr(ev.error).lower()
+        if "429" in err_str or "resource_exhausted" in err_str or "rate" in err_str:
+            code = "RATE_LIMIT"
+            msg = "AI provider rate limit reached. Please wait a moment and try again."
+        else:
+            code = "PROVIDER_DOWN"
+            msg = "A voice or AI provider encountered an error. Please try ending and restarting the call."
+        state.last_error_code = code
+        logger.error("SESSION ERROR (%s): %s", code, ev.error)
+        asyncio.create_task(
+            publish_event({"type": "call_error", "code": code, "message": msg})
+        )
+
+    async def finalize_call() -> None:
+        nonlocal finalized
+        if finalized:
+            return
+        finalized = True
+        try:
+            llm_fields = await asyncio.to_thread(
+                classify_call_with_gemini,
+                api_key=cfg.google_api_key,
+                model_name=cfg.gemini_model,
+                state=state,
+                configured_language=str(active_settings.get("language", "Auto")),
+            )
+            record = build_structured_call_record(state, active_settings, llm_fields)
+            await asyncio.to_thread(repo.finalize_call, record)
+            logger.info("FINALIZED CALL %s | intent=%s status=%s", call_id, record["customer_intent"], record["resolution_status"])
+            await publish_event({"type": "call_finalized", "record": record})
+        except Exception as exc:
+            logger.warning("Failed to finalize call %s: %s", call_id, exc)
+
     @session.on("close")
     def _on_close(ev: object) -> None:
         cancel_hangup_timer()
         logger.info("Session closed (reason=%s)", getattr(ev, "reason", "unknown"))
+        asyncio.create_task(finalize_call())
 
     await ctx.connect()
     with contextlib.suppress(Exception):
         await ctx.wait_for_participant()
     await session.start(room=ctx.room, agent=aria_agent)
+    await publish_event({"type": "call_started", "call_id": call_id})
 
     cold_start_ms = (time.perf_counter() - entry_t0) * 1000
     since_proc_ms = (time.perf_counter() - PROCESS_START_TIME) * 1000
     logger.info(
-        "COLD START | entrypoint_ready=%.0f ms | process_to_ready=%.0f ms",
+        "COLD START | call_id=%s | entrypoint_ready=%.0f ms | process_to_ready=%.0f ms",
+        call_id,
         cold_start_ms,
         since_proc_ms,
     )

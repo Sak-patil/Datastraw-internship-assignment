@@ -267,6 +267,92 @@ export async function resetSettings() {
   return updateSettings(DEFAULT_SETTINGS);
 }
 
+const CALLS_TABLES_SQL = `
+CREATE SEQUENCE IF NOT EXISTS call_seq START 1;
+CREATE TABLE IF NOT EXISTS calls (
+  call_id TEXT PRIMARY KEY,
+  room_name TEXT,
+  customer_intent TEXT NOT NULL DEFAULT 'GENERAL_INQUIRY',
+  order_id TEXT,
+  customer_verified BOOLEAN NOT NULL DEFAULT FALSE,
+  resolution_status TEXT NOT NULL DEFAULT 'IN_PROGRESS',
+  tools_used JSONB NOT NULL DEFAULT '[]'::jsonb,
+  handed_off_to_human BOOLEAN NOT NULL DEFAULT FALSE,
+  handoff_reason TEXT,
+  handoff_summary TEXT,
+  language TEXT NOT NULL DEFAULT 'English',
+  customer_sentiment TEXT NOT NULL DEFAULT 'NEUTRAL',
+  voice_settings JSONB NOT NULL DEFAULT '{}'::jsonb,
+  call_summary TEXT NOT NULL DEFAULT '',
+  started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  ended_at TIMESTAMPTZ
+);
+CREATE TABLE IF NOT EXISTS transcripts (
+  id BIGSERIAL PRIMARY KEY,
+  call_id TEXT NOT NULL REFERENCES calls(call_id) ON DELETE CASCADE,
+  speaker TEXT NOT NULL,
+  text TEXT NOT NULL,
+  response_ms INTEGER,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS tool_logs (
+  id BIGSERIAL PRIMARY KEY,
+  call_id TEXT NOT NULL REFERENCES calls(call_id) ON DELETE CASCADE,
+  tool_name TEXT NOT NULL,
+  arguments JSONB NOT NULL DEFAULT '{}'::jsonb,
+  result TEXT NOT NULL,
+  success BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+`;
+
+export async function listCalls(limit = 30) {
+  const pool = getPool();
+  await pool.query(CALLS_TABLES_SQL);
+  const { rows } = await pool.query(
+    `SELECT call_id, customer_intent, order_id, customer_verified,
+            resolution_status, tools_used, handed_off_to_human,
+            language, customer_sentiment, voice_settings, call_summary,
+            started_at, ended_at
+     FROM calls
+     ORDER BY started_at DESC
+     LIMIT $1`,
+    [limit]
+  );
+  return rows;
+}
+
+export async function getCallDetail(callId) {
+  const pool = getPool();
+  await pool.query(CALLS_TABLES_SQL);
+  const { rows: callRows } = await pool.query(
+    `SELECT call_id, customer_intent, order_id, customer_verified,
+            resolution_status, tools_used, handed_off_to_human,
+            handoff_reason, handoff_summary, language, customer_sentiment,
+            voice_settings, call_summary, started_at, ended_at
+     FROM calls WHERE call_id = $1`,
+    [callId]
+  );
+  if (!callRows[0]) return null;
+
+  const { rows: transcripts } = await pool.query(
+    `SELECT id, speaker, text, response_ms, created_at
+     FROM transcripts WHERE call_id = $1 ORDER BY id ASC`,
+    [callId]
+  );
+  const { rows: toolLogs } = await pool.query(
+    `SELECT id, tool_name, arguments, result, success, created_at
+     FROM tool_logs WHERE call_id = $1 ORDER BY id ASC`,
+    [callId]
+  );
+
+  return {
+    call: callRows[0],
+    transcripts,
+    tool_logs: toolLogs,
+  };
+}
+
 export async function resetDemoOrders() {
   const pool = getPool();
   await pool.query(ORDERS_TABLE_SQL);

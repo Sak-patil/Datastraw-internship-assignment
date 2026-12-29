@@ -29,6 +29,10 @@ function ActiveCallStage({
   onOrdersChanged,
   onHandoff,
   onSettingsApplied,
+  onCallId,
+  onTranscriptLine,
+  onCallFinalized,
+  onCallError,
 }) {
   const { state, audioTrack } = useVoiceAssistant();
   const connectionState = useConnectionState();
@@ -47,12 +51,20 @@ function ActiveCallStage({
       try {
         const text = new TextDecoder().decode(payload);
         const event = JSON.parse(text);
-        if (event.type === "order_updated" && onOrdersChanged) {
+        if (event.type === "call_started" && event.call_id && onCallId) {
+          onCallId(event.call_id);
+        } else if (event.type === "transcript" && onTranscriptLine) {
+          onTranscriptLine(event);
+        } else if (event.type === "order_updated" && onOrdersChanged) {
           onOrdersChanged();
         } else if (event.type === "human_handoff" && event.handoff && onHandoff) {
           onHandoff(event.handoff);
         } else if (event.type === "settings_applied" && onSettingsApplied) {
           onSettingsApplied(event);
+        } else if (event.type === "call_finalized" && onCallFinalized) {
+          onCallFinalized(event.record);
+        } else if (event.type === "call_error" && onCallError) {
+          onCallError(event);
         }
       } catch (err) {
         console.warn("Failed to parse aria.events payload:", err);
@@ -63,7 +75,16 @@ function ActiveCallStage({
     return () => {
       room.off(RoomEvent.DataReceived, handleData);
     };
-  }, [room, onOrdersChanged, onHandoff, onSettingsApplied]);
+  }, [
+    room,
+    onCallId,
+    onTranscriptLine,
+    onOrdersChanged,
+    onHandoff,
+    onSettingsApplied,
+    onCallFinalized,
+    onCallError,
+  ]);
 
   useEffect(() => {
     if (
@@ -154,21 +175,26 @@ export default function CallPanel({
   onCallStarted,
   onCallEnded,
   onSettingsApplied,
+  onCallId,
+  onTranscriptLine,
+  onCallFinalized,
 }) {
   const [session, setSession] = useState(null);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState({ code: "", message: "" });
 
   const handleStartCall = useCallback(async () => {
-    setError("");
+    setError({ code: "", message: "" });
     setLoading(true);
     if (onCallStarted) onCallStarted();
 
     try {
       if (!navigator?.mediaDevices?.getUserMedia) {
-        throw new Error(
-          "This browser does not support microphone access (use Chrome over HTTPS/localhost)."
-        );
+        throw {
+          code: "MIC_BLOCKED",
+          message:
+            "This browser does not support microphone access (use Chrome over HTTPS or localhost).",
+        };
       }
       const micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
       micStream.getTracks().forEach((track) => track.stop());
@@ -176,16 +202,22 @@ export default function CallPanel({
       const res = await fetch("/api/token", { method: "POST" });
       const data = await res.json();
       if (!res.ok || !data.token || !data.serverUrl) {
-        throw new Error(data.error || "Could not start call session.");
+        const code = res.status === 429 ? "RATE_LIMIT" : "PROVIDER_DOWN";
+        throw { code, message: data.error || "Could not start call session." };
       }
 
       setSession(data);
     } catch (err) {
-      const msg =
-        err?.name === "NotAllowedError" || err?.name === "PermissionDeniedError"
-          ? "Microphone access was blocked. Allow microphone permission in Chrome and try again."
-          : err?.message || "Failed to connect to Aria.";
-      setError(msg);
+      const blocked =
+        err?.name === "NotAllowedError" ||
+        err?.name === "PermissionDeniedError" ||
+        err?.code === "MIC_BLOCKED";
+      setError({
+        code: blocked ? "MIC_BLOCKED" : err?.code || "PROVIDER_DOWN",
+        message: blocked
+          ? "Microphone access was blocked. Allow microphone permission in Chrome and click Start Call again."
+          : err?.message || "Voice provider connection failed. Please try again.",
+      });
       setSession(null);
       if (onCallEnded) onCallEnded();
     } finally {
@@ -198,6 +230,13 @@ export default function CallPanel({
     if (onCallEnded) onCallEnded();
     if (onOrdersChanged) onOrdersChanged();
   }, [onCallEnded, onOrdersChanged]);
+
+  const errorTitle =
+    error.code === "MIC_BLOCKED"
+      ? "Microphone Blocked"
+      : error.code === "RATE_LIMIT"
+      ? "Rate Limit Reached"
+      : "Provider Unavailable";
 
   return (
     <section className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
@@ -215,13 +254,16 @@ export default function CallPanel({
         )}
       </div>
 
-      {error && (
+      {error.message && (
         <div
           role="alert"
           className="mt-4 flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-sm text-rose-800"
         >
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-          <span>{error}</span>
+          <div>
+            <p className="font-semibold">{errorTitle}</p>
+            <p className="text-xs">{error.message}</p>
+          </div>
         </div>
       )}
 
@@ -253,9 +295,12 @@ export default function CallPanel({
             if (onOrdersChanged) onOrdersChanged();
           }}
           onError={(lkErr) => {
-            setError(
-              lkErr?.message || "Voice connection error. Please try starting the call again."
-            );
+            setError({
+              code: "PROVIDER_DOWN",
+              message:
+                lkErr?.message ||
+                "Voice connection error. Please try starting the call again.",
+            });
             setSession(null);
             if (onCallEnded) onCallEnded();
           }}
@@ -267,6 +312,15 @@ export default function CallPanel({
             onOrdersChanged={onOrdersChanged}
             onHandoff={onHandoff}
             onSettingsApplied={onSettingsApplied}
+            onCallId={onCallId}
+            onTranscriptLine={onTranscriptLine}
+            onCallFinalized={onCallFinalized}
+            onCallError={(ev) =>
+              setError({
+                code: ev.code || "PROVIDER_DOWN",
+                message: ev.message || "AI provider error occurred.",
+              })
+            }
           />
         </LiveKitRoom>
       )}

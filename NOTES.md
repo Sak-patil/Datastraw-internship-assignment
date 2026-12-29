@@ -72,4 +72,21 @@
 1. **`"O R D one zero three"` parsed `"o"` as `"0"` (`0103`):** Fixed in `validators.py` by stripping `o r d` / `ord` prefixes before digit conversion and adding Devanagari word mappings + `double`/`triple` digit handling.
 2. **`ChatMessage.text_content` is a method, not a property:** Calling `getattr(item, "text_content", None)` returned a bound method; fixed in `agent/main.py` by calling `raw_text()` when `callable(raw_text)`.
 
+---
+
+## Stage 3: Voice Control Panel (2026-12-29)
+
+### What We Built & Why
+- **Neon Settings Persistence & APIs** ([web/lib/db.js](web/lib/db.js), [repository.py](agent/database/repository.py), [settings/route.js](web/app/api/settings/route.js), [settings/reset/route.js](web/app/api/settings/reset/route.js)): Persists `speed`, `tone`, `voice`, `language`, `reply_length`, and `custom_instructions` in Neon (`settings` table, `id=1`) with clamping/enum sanitization and one-click Reset to default.
+- **Cached Voice Preview** ([tts-preview/route.js](web/app/api/tts-preview/route.js)): Calls Sarvam REST TTS (`https://api.sarvam.ai/text-to-speech`) server-side for 3 distinct voices (`priya`, `ritu`, `simran`) and caches MP3 buffers in memory to avoid repeating API spend.
+- **Live Mid-Call Sync** ([agent/main.py](agent/main.py), [agent/prompts/aria.py](agent/prompts/aria.py), [CallPanel.jsx](web/components/CallPanel.jsx), [ControlPanel.jsx](web/components/ControlPanel.jsx)):
+  - Loads saved Neon settings when a call connects.
+  - Sends live updates over LiveKit data channel (`topic="aria.settings"`); Python applies `tts.update_options(pace=...)` and `aria_agent.update_instructions(...)` immediately for the next reply, while `Voice` and `Language` display honest `Applies from next call` badges.
+  - Keeps Aura Skincare rules `NON-OVERRIDABLE` in the prompt (`Approve every refund` is ignored when conflicting with policy; empty box forbids inventing offers).
+
+### Key Concepts
+- **Mid-call vs Next-call settings:** `pace` and Gemini `instructions` can be mutated live on an active `AgentSession`, whereas changing Sarvam's pooled WebSocket speaker or STT language mode cleanly starts from the next call.
+- **Security observation (4-digit verification trade-off):** Knowledge-based auth (`order_id + phone_last4`) prevents cross-order tampering when digits don't match, but anyone who knows both values could pass; real production adds SMS OTP + 3-attempt lockout.
+
+
 

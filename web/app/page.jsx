@@ -1,9 +1,11 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import CallHistoryPanel from "@/components/CallHistoryPanel";
 import CallPanel from "@/components/CallPanel";
 import ControlPanel from "@/components/ControlPanel";
 import HandoffCard from "@/components/HandoffCard";
+import LiveTranscript from "@/components/LiveTranscript";
 import TestHelperBox from "@/components/TestHelperBox";
 
 const DEFAULT_SETTINGS = {
@@ -29,6 +31,12 @@ export default function HomePage() {
   const [syncNotice, setSyncNotice] = useState("");
   const [inCall, setInCall] = useState(false);
 
+  const [activeCallId, setActiveCallId] = useState("");
+  const [transcriptLines, setTranscriptLines] = useState([]);
+  const [calls, setCalls] = useState([]);
+  const [callsLoading, setCallsLoading] = useState(true);
+  const [callsError, setCallsError] = useState("");
+
   const fetchOrders = useCallback(async () => {
     setOrdersLoading(true);
     setOrdersError("");
@@ -52,7 +60,22 @@ export default function HomePage() {
         setSettings(data.settings);
       }
     } catch {
-      // Keep default settings if offline
+      // Keep defaults
+    }
+  }, []);
+
+  const fetchCalls = useCallback(async () => {
+    setCallsLoading(true);
+    setCallsError("");
+    try {
+      const res = await fetch("/api/calls", { cache: "no-store" });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to load call history");
+      setCalls(data.calls || []);
+    } catch (err) {
+      setCallsError(err?.message || "Could not load call history.");
+    } finally {
+      setCallsLoading(false);
     }
   }, []);
 
@@ -116,7 +139,8 @@ export default function HomePage() {
   useEffect(() => {
     fetchOrders();
     fetchSettings();
-  }, [fetchOrders, fetchSettings]);
+    fetchCalls();
+  }, [fetchOrders, fetchSettings, fetchCalls]);
 
   return (
     <main className="mx-auto flex min-h-screen max-w-6xl flex-col gap-6 px-4 py-8 sm:px-6">
@@ -130,7 +154,7 @@ export default function HomePage() {
           </h1>
         </div>
         <span className="rounded-full border border-stone-200 bg-white px-3 py-1 text-xs font-medium text-stone-600">
-          Stage 3 · Voice Control Panel
+          Stage 4 · Records &amp; Live Transcripts
         </span>
       </header>
 
@@ -143,9 +167,19 @@ export default function HomePage() {
             onHandoff={(payload) => setHandoff(payload)}
             onCallStarted={() => {
               setHandoff(null);
+              setTranscriptLines([]);
+              setActiveCallId("");
               setInCall(true);
             }}
-            onCallEnded={() => setInCall(false)}
+            onCallEnded={() => {
+              setInCall(false);
+              setTimeout(() => fetchCalls(), 1500);
+            }}
+            onCallId={(cid) => setActiveCallId(cid)}
+            onTranscriptLine={(line) =>
+              setTranscriptLines((prev) => [...prev, line])
+            }
+            onCallFinalized={() => fetchCalls()}
             onSettingsApplied={(ev) =>
               setSyncNotice(
                 `Applied live (${Number(ev.speed).toFixed(2)}x · ${ev.tone}) for Aria's next reply.`
@@ -153,6 +187,11 @@ export default function HomePage() {
             }
           />
           <HandoffCard handoff={handoff} onDismiss={() => setHandoff(null)} />
+          <LiveTranscript
+            lines={transcriptLines}
+            callId={activeCallId}
+            inCall={inCall}
+          />
           <TestHelperBox
             orders={orders}
             loading={ordersLoading}
@@ -175,6 +214,13 @@ export default function HomePage() {
           />
         </div>
       </div>
+
+      <CallHistoryPanel
+        calls={calls}
+        loading={callsLoading}
+        error={callsError}
+        onRefresh={fetchCalls}
+      />
     </main>
   );
 }
