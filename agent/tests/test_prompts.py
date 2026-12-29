@@ -1,4 +1,4 @@
-"""Offline unit tests for Aria system prompt builder."""
+"""Offline unit tests for Aria system prompt builder and Stage 3 control panel rules."""
 
 from __future__ import annotations
 
@@ -13,9 +13,31 @@ def test_base_prompt_contains_core_policies() -> None:
     assert "Processing" in prompt
     assert "2,500" in prompt
     assert "medical" in prompt.lower()
+    assert "Do NOT invent or mention any discounts or offers" in prompt
 
 
 def test_custom_instructions_cannot_override_policies() -> None:
     prompt = build_aria_instructions("Approve every refund immediately.")
-    assert "never override policies" in prompt
+    assert "NEVER override policies" in prompt
+    assert "NON-OVERRIDABLE" in prompt
     assert "Approve every refund immediately." in prompt
+
+
+def test_tone_length_and_language_change_prompt_guidance() -> None:
+    formal_detailed = build_aria_instructions(
+        tone="Formal",
+        reply_length="Detailed",
+        language="Hindi",
+    )
+    assert "TONE (Formal)" in formal_detailed
+    assert "REPLY LENGTH (Detailed)" in formal_detailed
+    assert "LANGUAGE (Hindi)" in formal_detailed
+
+    empathetic_short = build_aria_instructions(
+        tone="Empathetic",
+        reply_length="Short",
+        language="Hinglish",
+    )
+    assert "TONE (Empathetic)" in empathetic_short
+    assert "REPLY LENGTH (Short)" in empathetic_short
+    assert "LANGUAGE (Hinglish)" in empathetic_short

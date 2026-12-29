@@ -1,9 +1,9 @@
-"""Stage 2 LiveKit voice agent for Aria (Aura Skincare).
+"""Stage 3 LiveKit voice agent for Aria (Aura Skincare).
 
 Pipeline:
 Silero VAD -> Deepgram Nova-3 (multi) -> Gemini 3.5 Flash-Lite -> Sarvam Bulbul v3
-Wires Neon PostgreSQL order lookup, two-step cancellation guardrails, and human handoff
-events over the LiveKit data channel alongside noise/silence handling and latency logging.
+Loads saved Neon settings at call start and applies speed/tone/length/custom
+instructions live mid-call over the LiveKit data channel (`aria.settings`).
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ import time
 import uuid
 from typing import Any, Awaitable, Callable
 
+from livekit import rtc
 from livekit.agents import (
     Agent,
     AgentSession,
@@ -34,13 +35,19 @@ from livekit.agents.metrics import EOUMetrics, LLMMetrics, TTSMetrics
 from livekit.plugins import deepgram, google, sarvam, silero
 
 from agent.config import load_config
-from agent.database.repository import InMemoryOrderRepository, OrderRepository, PostgresOrderRepository
+from agent.database.repository import (
+    DEFAULT_SETTINGS,
+    InMemoryOrderRepository,
+    OrderRepository,
+    PostgresOrderRepository,
+)
 from agent.prompts.aria import build_aria_instructions
 from agent.services.order_service import CallSessionState, OrderToolService
 
 PROCESS_START_TIME = time.perf_counter()
 SILENCE_CHECKIN_SECONDS = 12.0
 SILENCE_HANGUP_SECONDS = 12.0
+ALLOWED_VOICES = {"priya", "ritu", "simran"}
 
 logger = logging.getLogger("aria.agent")
 logging.basicConfig(
@@ -56,17 +63,25 @@ class AriaAgent(Agent):
         self,
         tool_service: OrderToolService,
         publish_event: Callable[[dict[str, Any]], Awaitable[None]],
-        custom_instructions: str = "",
+        initial_settings: dict[str, Any] | None = None,
     ) -> None:
-        super().__init__(instructions=build_aria_instructions(custom_instructions))
+        cfg = initial_settings or DEFAULT_SETTINGS
+        super().__init__(
+            instructions=build_aria_instructions(
+                str(cfg.get("custom_instructions", "")),
+                tone=str(cfg.get("tone", "Friendly")),
+                reply_length=str(cfg.get("reply_length", "Short")),
+                language=str(cfg.get("language", "Auto")),
+            )
+        )
         self._tool_service = tool_service
         self._publish_event = publish_event
 
     async def on_enter(self) -> None:
         await self.session.generate_reply(
             instructions=(
-                "Greet the caller warmly in one short sentence as Aria from Aura Skincare, "
-                "and ask how you can help today."
+                "Greet the caller warmly in one short sentence as Aria from Aura Skincare "
+                "matching your active tone and language setting, and ask how you can help today."
             )
         )
 
@@ -152,11 +167,17 @@ def _create_repository(database_url: str) -> OrderRepository:
     return InMemoryOrderRepository()
 
 
+def _load_initial_state(database_url: str) -> tuple[OrderRepository, dict[str, Any]]:
+    repo = _create_repository(database_url)
+    settings = repo.get_settings()
+    return repo, settings
+
+
 async def entrypoint(ctx: JobContext) -> None:
     """Connect to LiveKit room and manage the Aria conversation lifecycle."""
     entry_t0 = time.perf_counter()
     cfg = load_config()
-    repo = await asyncio.to_thread(_create_repository, cfg.database_url)
+    repo, active_settings = await asyncio.to_thread(_load_initial_state, cfg.database_url)
 
     call_id = f"CALL-{uuid.uuid4().hex[:6].upper()}"
     state = CallSessionState(call_id=call_id)
@@ -173,6 +194,10 @@ async def entrypoint(ctx: JobContext) -> None:
                 )
         except Exception as exc:
             logger.warning("Failed to publish UI event: %s", exc)
+
+    initial_speed = max(0.7, min(1.3, float(active_settings.get("speed", cfg.default_tts_pace))))
+    raw_voice = str(active_settings.get("voice", cfg.default_tts_speaker)).lower()
+    initial_voice = raw_voice if raw_voice in ALLOWED_VOICES else cfg.default_tts_speaker
 
     vad = ctx.proc.userdata.get("vad") or silero.VAD.load(
         activation_threshold=0.55,
@@ -196,8 +221,8 @@ async def entrypoint(ctx: JobContext) -> None:
     tts = sarvam.TTS(
         target_language_code=cfg.default_tts_language,
         model=cfg.sarvam_tts_model,
-        speaker=cfg.default_tts_speaker,
-        pace=cfg.default_tts_pace,
+        speaker=initial_voice,
+        pace=initial_speed,
         api_key=cfg.sarvam_api_key,
     )
 
@@ -225,11 +250,67 @@ async def entrypoint(ctx: JobContext) -> None:
         user_away_timeout=SILENCE_CHECKIN_SECONDS,
     )
 
+    aria_agent = AriaAgent(
+        tool_service=tool_service,
+        publish_event=publish_event,
+        initial_settings=active_settings,
+    )
+
     turn_timings: dict[str, float] = {}
     silence_state: dict[str, object] = {
         "checked_in": False,
         "hangup_task": None,
     }
+
+    async def apply_live_settings(update: dict[str, Any]) -> None:
+        if "speed" in update:
+            try:
+                new_speed = max(0.7, min(1.3, float(update["speed"])))
+                active_settings["speed"] = new_speed
+                tts.update_options(pace=new_speed)
+                logger.info("LIVE SETTING | speed=%.2fx", new_speed)
+            except (TypeError, ValueError):
+                pass
+
+        prompt_changed = False
+        for key in ("tone", "reply_length", "custom_instructions"):
+            if key in update:
+                active_settings[key] = update[key]
+                prompt_changed = True
+
+        if prompt_changed:
+            new_instructions = build_aria_instructions(
+                str(active_settings.get("custom_instructions", "")),
+                tone=str(active_settings.get("tone", "Friendly")),
+                reply_length=str(active_settings.get("reply_length", "Short")),
+                language=str(active_settings.get("language", "Auto")),
+            )
+            await aria_agent.update_instructions(new_instructions)
+            logger.info(
+                "LIVE SETTING | tone=%s length=%s custom_len=%d",
+                active_settings.get("tone"),
+                active_settings.get("reply_length"),
+                len(str(active_settings.get("custom_instructions", ""))),
+            )
+
+        await publish_event(
+            {
+                "type": "settings_applied",
+                "speed": active_settings.get("speed"),
+                "tone": active_settings.get("tone"),
+            }
+        )
+
+    @ctx.room.on("data_received")
+    def _on_data_received(packet: rtc.DataPacket) -> None:
+        if packet.topic != "aria.settings":
+            return
+        try:
+            payload = json.loads(packet.data.decode("utf-8"))
+            if isinstance(payload, dict):
+                asyncio.create_task(apply_live_settings(payload))
+        except Exception as exc:
+            logger.warning("Invalid aria.settings packet: %s", exc)
 
     def cancel_hangup_timer() -> None:
         task = silence_state.get("hangup_task")
@@ -338,10 +419,7 @@ async def entrypoint(ctx: JobContext) -> None:
     await ctx.connect()
     with contextlib.suppress(Exception):
         await ctx.wait_for_participant()
-    await session.start(
-        room=ctx.room,
-        agent=AriaAgent(tool_service=tool_service, publish_event=publish_event),
-    )
+    await session.start(room=ctx.room, agent=aria_agent)
 
     cold_start_ms = (time.perf_counter() - entry_t0) * 1000
     since_proc_ms = (time.perf_counter() - PROCESS_START_TIME) * 1000

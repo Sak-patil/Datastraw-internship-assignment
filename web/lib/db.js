@@ -181,6 +181,92 @@ export async function listOrders() {
   return rows;
 }
 
+export const DEFAULT_SETTINGS = {
+  speed: 1.0,
+  tone: "Friendly",
+  voice: "priya",
+  language: "Auto",
+  reply_length: "Short",
+  custom_instructions: "",
+};
+
+const SETTINGS_TABLE_SQL = `
+CREATE TABLE IF NOT EXISTS settings (
+  id INTEGER PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+  speed DOUBLE PRECISION NOT NULL DEFAULT 1.0,
+  tone TEXT NOT NULL DEFAULT 'Friendly',
+  voice TEXT NOT NULL DEFAULT 'priya',
+  language TEXT NOT NULL DEFAULT 'Auto',
+  reply_length TEXT NOT NULL DEFAULT 'Short',
+  custom_instructions TEXT NOT NULL DEFAULT '',
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+`;
+
+const VALID_TONES = new Set(["Friendly", "Formal", "Empathetic"]);
+const VALID_VOICES = new Set(["priya", "ritu", "simran"]);
+const VALID_LANGUAGES = new Set(["Auto", "English", "Hindi", "Hinglish"]);
+const VALID_LENGTHS = new Set(["Short", "Detailed"]);
+
+export function sanitizeSettings(input = {}) {
+  const speedNum = Number(input.speed ?? DEFAULT_SETTINGS.speed);
+  const speed = Number.isFinite(speedNum)
+    ? Math.round(Math.max(0.7, Math.min(1.3, speedNum)) * 100) / 100
+    : DEFAULT_SETTINGS.speed;
+  const tone = VALID_TONES.has(input.tone) ? input.tone : DEFAULT_SETTINGS.tone;
+  const voice = VALID_VOICES.has(input.voice) ? input.voice : DEFAULT_SETTINGS.voice;
+  const language = VALID_LANGUAGES.has(input.language)
+    ? input.language
+    : DEFAULT_SETTINGS.language;
+  const reply_length = VALID_LENGTHS.has(input.reply_length)
+    ? input.reply_length
+    : DEFAULT_SETTINGS.reply_length;
+  const custom_instructions = String(input.custom_instructions ?? "").slice(0, 1000);
+  return { speed, tone, voice, language, reply_length, custom_instructions };
+}
+
+export async function getSettings() {
+  const pool = getPool();
+  await pool.query(SETTINGS_TABLE_SQL);
+  await pool.query("INSERT INTO settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING");
+  const { rows } = await pool.query(
+    `SELECT speed, tone, voice, language, reply_length, custom_instructions
+     FROM settings WHERE id = 1`
+  );
+  return rows[0] ? sanitizeSettings(rows[0]) : { ...DEFAULT_SETTINGS };
+}
+
+export async function updateSettings(partial = {}) {
+  const current = await getSettings();
+  const merged = sanitizeSettings({ ...current, ...partial });
+  const pool = getPool();
+  await pool.query(
+    `INSERT INTO settings (id, speed, tone, voice, language, reply_length, custom_instructions, updated_at)
+     VALUES (1, $1, $2, $3, $4, $5, $6, NOW())
+     ON CONFLICT (id) DO UPDATE SET
+       speed = EXCLUDED.speed,
+       tone = EXCLUDED.tone,
+       voice = EXCLUDED.voice,
+       language = EXCLUDED.language,
+       reply_length = EXCLUDED.reply_length,
+       custom_instructions = EXCLUDED.custom_instructions,
+       updated_at = NOW()`,
+    [
+      merged.speed,
+      merged.tone,
+      merged.voice,
+      merged.language,
+      merged.reply_length,
+      merged.custom_instructions,
+    ]
+  );
+  return merged;
+}
+
+export async function resetSettings() {
+  return updateSettings(DEFAULT_SETTINGS);
+}
+
 export async function resetDemoOrders() {
   const pool = getPool();
   await pool.query(ORDERS_TABLE_SQL);

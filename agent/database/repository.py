@@ -18,6 +18,17 @@ class OrderRepository(Protocol):
     def list_orders(self) -> list[OrderRecord]: ...
     def update_order_status(self, order_id: str, new_status: str) -> OrderRecord | None: ...
     def reset_demo_orders(self) -> list[OrderRecord]: ...
+    def get_settings(self) -> dict: ...
+
+
+DEFAULT_SETTINGS: dict = {
+    "speed": 1.0,
+    "tone": "Friendly",
+    "voice": "priya",
+    "language": "Auto",
+    "reply_length": "Short",
+    "custom_instructions": "",
+}
 
 
 class InMemoryOrderRepository:
@@ -43,6 +54,9 @@ class InMemoryOrderRepository:
     def reset_demo_orders(self) -> list[OrderRecord]:
         self._orders = {o.order_id: o for o in SEED_ORDERS}
         return self.list_orders()
+
+    def get_settings(self) -> dict:
+        return dict(DEFAULT_SETTINGS)
 
 
 class PostgresOrderRepository:
@@ -172,3 +186,24 @@ class PostgresOrderRepository:
                 self._insert_seed_rows(cur)
             conn.commit()
         return self.list_orders()
+
+    def get_settings(self) -> dict:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT speed, tone, voice, language, reply_length, custom_instructions
+                    FROM settings WHERE id = 1
+                    """
+                )
+                row = cur.fetchone()
+        if not row:
+            return dict(DEFAULT_SETTINGS)
+        return {
+            "speed": float(row[0]),
+            "tone": str(row[1]),
+            "voice": str(row[2]),
+            "language": str(row[3]),
+            "reply_length": str(row[4]),
+            "custom_instructions": str(row[5] or ""),
+        }

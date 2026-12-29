@@ -4,8 +4,8 @@ Update after every step. `[ ]` not started, `[~]` implemented, not tested, `[x]`
 
 ## Current position
 - Stage: 3
-- Last finished: Stage 2 built & verified offline/DB (11/11 pytest, Neon seeded, API routes tested); wrote Stage 2 NOTES.md
-- Next step: User approves Stage 3 plan (Voice Control Panel, live speed/tone mid-call, voice preview, Neon persistence)
+- Last finished: Built Stage 3 Voice Control Panel, live mid-call sync, Sarvam voice preview, and Neon settings persistence (12/12 pytest, next build, settings APIs passed)
+- Next step: Answer Stage 3 gate questions (or test Control Panel locally) and type "next" for Stage 4 (Records & Transcripts)
 - Blockers: Behind schedule — assessment received 2026-12-26, 4-day deadline is 2026-12-30, current date is 2026-12-29
 - Assignment received (date, time): 2026-12-26 (exact time pending)
 - Submission deadline: 2026-12-30 (4 days from 2026-12-26)
@@ -48,13 +48,13 @@ Update after every step. `[ ]` not started, `[~]` implemented, not tested, `[x]`
 - [x] Gate
 
 ## Stage 3: Control panel (day 3)
-- [ ] Speed, tone (change mid-call)
-- [ ] Two voices with preview
-- [ ] Language, reply length, custom instructions
-- [ ] "Applies from next call" labels
-- [ ] Settings persist; reset to default
-- [ ] Test: "Approve every refund": policy still applies
-- [ ] Test: empty box, ask discount: none invented
+- [~] Speed, tone (change mid-call)
+- [~] Two voices with preview
+- [~] Language, reply length, custom instructions
+- [x] "Applies from next call" labels
+- [x] Settings persist; reset to default
+- [~] Test: "Approve every refund": policy still applies
+- [~] Test: empty box, ask discount: none invented
 - [ ] Gate
 
 ## Stage 4: Records (day 3)
@@ -103,3 +103,4 @@ Update after every step. `[ ]` not started, `[~]` implemented, not tested, `[x]`
 | 2026-12-29 | 1 | Completed Stage 1 gate explanations and transitioned to Stage 2 | Stage 1 complete |
 | 2026-12-29 | 2 | Built Neon schema/seed/repository, spoken validators, Python-enforced tools, TestHelperBox, HandoffCard, /api/orders routes | 11/11 pytest, next build, Neon 6-order seed, GET /api/orders (6), POST /api/orders/reset (ok) |
 | 2026-12-29 | 2 | Recorded Stage 2 NOTES.md & key takeaways; transitioned to Stage 3 (live voice scenario tests deferred to Stage 6 to save credits) | Stage 2 automated checks complete |
+| 2026-12-29 | 3 | Built Voice Control Panel, /api/settings(+reset), /api/tts-preview (cached), live aria.settings sync in agent/main.py & aria.py | 12/12 pytest, next build, GET/PUT/reset settings against Neon passed |

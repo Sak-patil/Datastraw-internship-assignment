@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   BarVisualizer,
   LiveKitRoom,
@@ -22,12 +22,20 @@ const STATUS_BADGE = {
   speaking: { label: "Speaking", classes: "bg-rose-50 text-rose-800 border-rose-200" },
 };
 
-function ActiveCallStage({ onEndCall, onOrdersChanged, onHandoff }) {
+function ActiveCallStage({
+  liveSettings,
+  settingsVersion,
+  onEndCall,
+  onOrdersChanged,
+  onHandoff,
+  onSettingsApplied,
+}) {
   const { state, audioTrack } = useVoiceAssistant();
   const connectionState = useConnectionState();
   const { localParticipant } = useLocalParticipant();
   const room = useRoomContext();
   const [muted, setMuted] = useState(false);
+  const lastSentVersionRef = useRef(settingsVersion);
 
   const badge = STATUS_BADGE[state] || STATUS_BADGE.connecting;
 
@@ -43,6 +51,8 @@ function ActiveCallStage({ onEndCall, onOrdersChanged, onHandoff }) {
           onOrdersChanged();
         } else if (event.type === "human_handoff" && event.handoff && onHandoff) {
           onHandoff(event.handoff);
+        } else if (event.type === "settings_applied" && onSettingsApplied) {
+          onSettingsApplied(event);
         }
       } catch (err) {
         console.warn("Failed to parse aria.events payload:", err);
@@ -53,7 +63,28 @@ function ActiveCallStage({ onEndCall, onOrdersChanged, onHandoff }) {
     return () => {
       room.off(RoomEvent.DataReceived, handleData);
     };
-  }, [room, onOrdersChanged, onHandoff]);
+  }, [room, onOrdersChanged, onHandoff, onSettingsApplied]);
+
+  useEffect(() => {
+    if (
+      connectionState !== ConnectionState.Connected ||
+      !localParticipant ||
+      settingsVersion === lastSentVersionRef.current
+    ) {
+      return;
+    }
+    lastSentVersionRef.current = settingsVersion;
+    const payload = JSON.stringify({
+      speed: liveSettings.speed,
+      tone: liveSettings.tone,
+      reply_length: liveSettings.reply_length,
+      custom_instructions: liveSettings.custom_instructions,
+    });
+    const bytes = new TextEncoder().encode(payload);
+    localParticipant
+      .publishData(bytes, { reliable: true, topic: "aria.settings" })
+      .catch((err) => console.warn("Failed to send live settings:", err));
+  }, [connectionState, localParticipant, liveSettings, settingsVersion]);
 
   const toggleMute = async () => {
     const nextMuted = !muted;
@@ -115,7 +146,15 @@ function ActiveCallStage({ onEndCall, onOrdersChanged, onHandoff }) {
   );
 }
 
-export default function CallPanel({ onOrdersChanged, onHandoff, onCallStarted }) {
+export default function CallPanel({
+  liveSettings,
+  settingsVersion,
+  onOrdersChanged,
+  onHandoff,
+  onCallStarted,
+  onCallEnded,
+  onSettingsApplied,
+}) {
   const [session, setSession] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -148,15 +187,17 @@ export default function CallPanel({ onOrdersChanged, onHandoff, onCallStarted })
           : err?.message || "Failed to connect to Aria.";
       setError(msg);
       setSession(null);
+      if (onCallEnded) onCallEnded();
     } finally {
       setLoading(false);
     }
-  }, [onCallStarted]);
+  }, [onCallStarted, onCallEnded]);
 
   const handleEndCall = useCallback(() => {
     setSession(null);
+    if (onCallEnded) onCallEnded();
     if (onOrdersChanged) onOrdersChanged();
-  }, [onOrdersChanged]);
+  }, [onCallEnded, onOrdersChanged]);
 
   return (
     <section className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
@@ -208,6 +249,7 @@ export default function CallPanel({ onOrdersChanged, onHandoff, onCallStarted })
           video={false}
           onDisconnected={() => {
             setSession(null);
+            if (onCallEnded) onCallEnded();
             if (onOrdersChanged) onOrdersChanged();
           }}
           onError={(lkErr) => {
@@ -215,12 +257,16 @@ export default function CallPanel({ onOrdersChanged, onHandoff, onCallStarted })
               lkErr?.message || "Voice connection error. Please try starting the call again."
             );
             setSession(null);
+            if (onCallEnded) onCallEnded();
           }}
         >
           <ActiveCallStage
+            liveSettings={liveSettings}
+            settingsVersion={settingsVersion}
             onEndCall={handleEndCall}
             onOrdersChanged={onOrdersChanged}
             onHandoff={onHandoff}
+            onSettingsApplied={onSettingsApplied}
           />
         </LiveKitRoom>
       )}
