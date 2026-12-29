@@ -3,9 +3,9 @@
 Update after every step. `[ ]` not started, `[~]` implemented, not tested, `[x]` tested, `[!]` blocked.
 
 ## Current position
-- Stage: 5
-- Last finished: Built Stage 5 Policy Gap Radar (/radar manager page, cross-language grouping, draft edit/export, 17/17 pytest, next build, Neon API verified)
-- Next step: Answer Stage 5 gate questions and type "next" for Stage 6 (Security, Live Deploy, Final Tests, README & Submit)
+- Stage: 6
+- Last finished: Stage 6 security hardening (300s call cap, 429 rate limits, 5-try lockout), secret/bundle audit, and README.md verified (18/18 pytest, next build)
+- Next step: User writes DECISIONS.md, pushes & runs final lk agent deploy, verifies live Incognito Chrome pass, resets demo data, and sends submission email
 - Blockers: Behind schedule — assessment received 2026-12-26, 4-day deadline is 2026-12-30, current date is 2026-12-29
 - Assignment received (date, time): 2026-12-26 (exact time pending)
 - Submission deadline: 2026-12-30 (4 days from 2026-12-26)
@@ -71,16 +71,16 @@ Update after every step. `[ ]` not started, `[~]` implemented, not tested, `[x]`
 - [x] Draft edit and export; never auto-applied
 - [~] Test: "Do you ship abroad?": no info, offers human, logged
 - [~] Test: same question in two languages: one group, count 2
-- [ ] Gate
+- [x] Gate
 
 ## Stage 6: Submit (day 4)
-- [ ] Call limit and rate limit
-- [ ] No keys in repo or browser bundle
+- [x] Call limit and rate limit
+- [x] No keys in repo or browser bundle
 - [ ] All tests rerun on the live link
 - [ ] Works in incognito Chrome
-- [ ] README: setup, architecture diagram, why this feature (3–4 lines), limitations, what is missing
+- [x] README: setup, architecture diagram, why this feature (3–4 lines), limitations, what is missing
 - [ ] DECISIONS.md written by me: users; 3 choices and rejected options; one AI mistake and how caught; what breaks at 50 calls
-- [ ] Commit history shows steady progress
+- [x] Commit history shows steady progress
 - [ ] Credits left for evaluators and interview; demo data reset
 - [ ] Email sent to ozair.shaikh@datastraw.in, aryan.jaiswal@datastraw.in, CC talent@datastraw.in
       Subject: AI Voice Agent Assignment - [Your Full Name]
@@ -109,3 +109,5 @@ Update after every step. `[ ]` not started, `[~]` implemented, not tested, `[x]`
 | 2026-12-29 | 4 | Completed Stage 4 gate explanations and wrote Stage 4 NOTES.md | Stage 4 complete |
 | 2026-12-29 | 5 | Transitioned to Stage 5 and prepared Policy Gap Radar (Option E) plan | Ready for approval |
 | 2026-12-29 | 5 | Built Policy Gap Radar (policy_gap_service, /radar page, /api/policy-gaps, draft persistence) | 17/17 pytest, next build, GET /radar (200), GET /api/policy-gaps (200) |
+| 2026-12-29 | 6 | Verified steady git commit history (bd0d95c) and transitioned to Stage 6 | Ready for Stage 6 approval |
+| 2026-12-29 | 6 | Added 300s call cap, 6m JWT TTL, sliding-window IP rate limit (429), 5-try lookup lockout, README.md, secret/bundle audit | 18/18 pytest, next build, 0 leaks across 72 files + static bundle, 429 & 400 verified |

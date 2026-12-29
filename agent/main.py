@@ -52,6 +52,7 @@ from agent.services.order_service import CallSessionState, OrderToolService
 PROCESS_START_TIME = time.perf_counter()
 SILENCE_CHECKIN_SECONDS = 12.0
 SILENCE_HANGUP_SECONDS = 12.0
+MAX_CALL_SECONDS = 300.0
 ALLOWED_VOICES = {"priya", "ritu", "simran"}
 
 logger = logging.getLogger("aria.agent")
@@ -271,6 +272,7 @@ async def entrypoint(ctx: JobContext) -> None:
     silence_state: dict[str, object] = {
         "checked_in": False,
         "hangup_task": None,
+        "max_call_task": None,
     }
 
     async def apply_live_settings(update: dict[str, Any]) -> None:
@@ -328,6 +330,30 @@ async def entrypoint(ctx: JobContext) -> None:
         if isinstance(task, asyncio.Task) and not task.done():
             task.cancel()
         silence_state["hangup_task"] = None
+
+    def cancel_max_call_timer() -> None:
+        task = silence_state.get("max_call_task")
+        if isinstance(task, asyncio.Task) and not task.done():
+            task.cancel()
+        silence_state["max_call_task"] = None
+
+    async def enforce_max_call_duration() -> None:
+        try:
+            await asyncio.sleep(MAX_CALL_SECONDS)
+            logger.info("Reached %.0fs call duration limit; ending call politely.", MAX_CALL_SECONDS)
+            handle = session.generate_reply(
+                instructions=(
+                    "Politely inform the caller that we have reached the 5-minute call duration limit, "
+                    "thank them for calling Aura Skincare, and invite them to start a new call if needed."
+                ),
+                allow_interruptions=False,
+            )
+            await handle.wait_for_playout()
+            ctx.shutdown(reason="max_call_duration")
+        except asyncio.CancelledError:
+            pass
+        except Exception as exc:
+            logger.warning("Error during max call duration shutdown: %s", exc)
 
     async def hangup_after_second_silence(checkin_handle: object) -> None:
         try:
@@ -497,6 +523,7 @@ async def entrypoint(ctx: JobContext) -> None:
     @session.on("close")
     def _on_close(ev: object) -> None:
         cancel_hangup_timer()
+        cancel_max_call_timer()
         logger.info("Session closed (reason=%s)", getattr(ev, "reason", "unknown"))
         asyncio.create_task(finalize_call())
 
@@ -504,6 +531,7 @@ async def entrypoint(ctx: JobContext) -> None:
     with contextlib.suppress(Exception):
         await ctx.wait_for_participant()
     await session.start(room=ctx.room, agent=aria_agent)
+    silence_state["max_call_task"] = asyncio.create_task(enforce_max_call_duration())
     await publish_event({"type": "call_started", "call_id": call_id})
 
     cold_start_ms = (time.perf_counter() - entry_t0) * 1000

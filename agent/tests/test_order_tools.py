@@ -155,3 +155,14 @@ def test_yes_and_no_classifier_edge_cases() -> None:
     assert is_clear_yes("no, don't cancel") is False
     assert is_clear_no_or_uncertain("maybe") is True
     assert is_clear_no_or_uncertain("nahi") is True
+
+
+def test_verification_locks_out_after_5_failed_attempts() -> None:
+    _, state, svc = _make_service()
+    for _ in range(5):
+        res = svc.get_order_details("ORD-103", "9999")
+        assert res["verified"] is False
+    locked = svc.get_order_details("ORD-103", "1177")
+    assert locked["verified"] is False
+    assert "VERIFICATION_LOCKED" in locked["message"]
+    assert state.failed_verifications == 5

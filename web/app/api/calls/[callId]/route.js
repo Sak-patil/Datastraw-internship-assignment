@@ -1,10 +1,17 @@
 import { NextResponse } from "next/server";
 import { getCallDetail } from "@/lib/db";
 
+const CALL_ID_RE = /^CALL-\d{4,}$/;
+
 export async function GET(_request, context) {
   try {
     const { callId } = await context.params;
-    const detail = await getCallDetail(callId);
+    const cleanId = String(callId || "").trim().toUpperCase();
+    if (!CALL_ID_RE.test(cleanId)) {
+      return NextResponse.json({ error: "Invalid call ID format." }, { status: 400 });
+    }
+
+    const detail = await getCallDetail(cleanId);
     if (!detail) {
       return NextResponse.json({ error: "Call not found." }, { status: 404 });
     }

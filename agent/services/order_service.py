@@ -39,6 +39,7 @@ class CallSessionState:
     handed_off_to_human: bool = False
     handoff_record: dict[str, Any] | None = None
     last_error_code: str | None = None
+    failed_verifications: int = 0
     transcript_lines: list[dict[str, Any]] = field(default_factory=list)
 
     def record_user_turn(self, transcript: str) -> None:
@@ -93,8 +94,20 @@ class OrderToolService:
             self._log_tool("get_order_details", args, "INVALID_INPUT", False)
             return {"ok": False, "verified": False, "message": msg}
 
+        if self._state.failed_verifications >= 5:
+            self._log_tool("get_order_details", args, "LOCKED_OUT", False)
+            return {
+                "ok": False,
+                "verified": False,
+                "message": (
+                    "VERIFICATION_LOCKED: Too many failed verification attempts in this call. "
+                    "Offer to connect the caller to a human support specialist using transfer_to_human."
+                ),
+            }
+
         order = self._repo.get_order(norm_id)
         if order is None or order.phone_last4 != norm_digits:
+            self._state.failed_verifications += 1
             msg = (
                 "VERIFICATION_FAILED: The order ID and last 4 phone digits did not match "
                 "our records. Do NOT share any order details and do NOT say which field was wrong. "
@@ -103,6 +116,7 @@ class OrderToolService:
             self._log_tool("get_order_details", {"order_id": norm_id}, "VERIFICATION_FAILED", False)
             return {"ok": False, "verified": False, "message": msg}
 
+        self._state.failed_verifications = 0
         self._state.verified_order_id = order.order_id
         self._state.verified_customer_name = order.customer_name
 

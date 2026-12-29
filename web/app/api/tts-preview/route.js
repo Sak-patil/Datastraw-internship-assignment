@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { ensureServerEnv } from "@/lib/server-env";
+import { checkRateLimit } from "@/lib/rate-limit";
 
 const ALLOWED_VOICES = {
   priya: { label: "Priya (Warm & Clear)", lang: "en-IN" },
@@ -14,6 +15,14 @@ const PREVIEW_TEXT =
 const previewCache = new Map();
 
 export async function POST(request) {
+  const rl = checkRateLimit(request, { key: "tts-preview", limit: 20, windowMs: 60_000 });
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: "Too many voice preview requests. Please wait a minute." },
+      { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }
+    );
+  }
+
   ensureServerEnv();
   const apiKey = (process.env.SARVAM_API_KEY || "").trim();
   const model = (process.env.SARVAM_TTS_MODEL || "bulbul:v3").trim() || "bulbul:v3";

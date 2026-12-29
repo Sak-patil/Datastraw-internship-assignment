@@ -2,8 +2,17 @@ import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { AccessToken } from "livekit-server-sdk";
 import { getLiveKitConfig } from "@/lib/server-env";
+import { checkRateLimit } from "@/lib/rate-limit";
 
-export async function POST() {
+export async function POST(request) {
+  const rl = checkRateLimit(request, { key: "token", limit: 12, windowMs: 60_000 });
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: "Too many call requests. Please wait a minute before starting another call." },
+      { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }
+    );
+  }
+
   const { url, apiKey, apiSecret } = getLiveKitConfig();
 
   if (!url || !apiKey || !apiSecret) {
@@ -24,7 +33,7 @@ export async function POST() {
     const token = new AccessToken(apiKey, apiSecret, {
       identity,
       name: "Aura Customer",
-      ttl: "10m",
+      ttl: "6m",
     });
 
     token.addGrant({

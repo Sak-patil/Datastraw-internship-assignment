@@ -113,6 +113,18 @@
 - **Human-in-the-loop safety:** Drafts live in `policy_gap_drafts` and are strictly isolated from `settings` and `build_aria_instructions()`, so unreviewed AI/manager drafts never leak into Aria's live answers automatically.
 - **Deterministic cross-language normalization:** Keyword/slug rules map English, Hindi, and Hinglish phrasings to a single `topic_key` with zero extra LLM cost per logged gap.
 
+---
+
+## Stage 6: Security Hardening & Documentation (2026-12-29)
+
+### What We Built & Why
+- **Call & Abuse Guards** ([agent/main.py](agent/main.py), [order_service.py](agent/services/order_service.py), [rate-limit.js](web/lib/rate-limit.js), [token/route.js](web/app/api/token/route.js), [tts-preview/route.js](web/app/api/tts-preview/route.js), [orders/reset/route.js](web/app/api/orders/reset/route.js), [calls/[callId]/route.js](web/app/api/calls/%5BcallId%5D/route.js)):
+  - Enforced `MAX_CALL_SECONDS = 300` in Python and `6m` JWT TTL in `/api/token`.
+  - Added sliding-window IP rate limiting (`429`) on token creation, voice preview, and demo reset.
+  - Added 5-attempt lookup lockout (`VERIFICATION_LOCKED`) per call and `^CALL-\d{4,}$` path validation.
+- **Secret & Bundle Audit + README:** Verified `.env` is ignored and zero real keys appear across 72 Git-tracked files or `web/.next/static/`; documented setup, Mermaid architecture, Option E rationale, and limitations in [README.md](README.md).
+
+
 
 
 
